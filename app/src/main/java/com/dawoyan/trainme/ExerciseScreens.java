@@ -94,6 +94,17 @@ final class ExerciseScreens {
         List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
         TrainingStats.Day last = days.isEmpty() ? null : days.get(days.size() - 1), best = TrainingStats.best(days);
 
+        ExerciseMotion motion = ExerciseMotion.of(name);
+        if (motion != null) {
+            ExerciseAnimationView demo = new ExerciseAnimationView(a, motion);
+            demo.setBackground(a.shape(0xffffffff, 12));
+            demo.setContentDescription(a.t("Animation showing how to do ", "Анимация: как выполнять упражнение ") + ExerciseCatalog.display(name, a.ru)
+                + a.t(". Tap to pause.", ". Нажмите, чтобы приостановить."));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(200));
+            lp.setMargins(0, a.dp(4), 0, a.dp(4));
+            a.root.addView(demo, lp);
+        }
+
         heading(a.t("Last training", "Последняя тренировка"));
         if (last == null) a.text(a.t("Nothing logged yet. Your first entry will appear here.", "Записей пока нет. Здесь появится первая запись."));
         else {
