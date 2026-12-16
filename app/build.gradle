@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'com.dawoyan.trainme'
+ compileSdk 36
+ defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.1.1' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+ implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+ implementation 'com.google.mlkit:image-labeling:17.0.9'
+ implementation 'com.google.mlkit:text-recognition:16.0.1'
+}
