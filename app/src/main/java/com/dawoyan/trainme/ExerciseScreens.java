@@ -259,7 +259,7 @@ final class ExerciseScreens {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, a.dp(4), 0, a.dp(4));
         a.root.addView(box, lp);
-        if (click != null) box.setOnClickListener(v -> click.run());
+        if (click != null) { a.pressable(box); box.setOnClickListener(v -> click.run()); }
     }
 
     private void tiles(String[][] items) {
@@ -312,6 +312,7 @@ final class ExerciseScreens {
         v.setText(sign); v.setTextSize(24); v.setGravity(Gravity.CENTER); v.setTextColor(Charts.GREEN);
         v.setContentDescription(label + " " + sign);
         v.setBackground(a.shape(0xffe6efea, 12));
+        a.pressable(v);
         v.setOnClickListener(w -> f.run());
         return v;
     }
