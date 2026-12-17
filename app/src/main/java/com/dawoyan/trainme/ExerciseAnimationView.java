@@ -4,13 +4,15 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
 
-/** Loops an {@link ExerciseMotion} back and forth. Tapping pauses and resumes it. */
+/** Loops an {@link ExerciseMotion} silhouette back and forth, worked muscles in orange. Tapping pauses it. */
 class ExerciseAnimationView extends View {
     private final ExerciseMotion motion;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
     private final ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
     private float t;
 
@@ -41,7 +43,15 @@ class ExerciseAnimationView extends View {
         canvas.scale(s, s);
         for (ExerciseMotion.Shape shape : motion.frame(t)) {
             paint.setColor(color(shape.role));
-            if (shape.circle()) {
+            if (shape.tapered()) {
+                float[] q = shape.band();
+                paint.setStyle(Paint.Style.FILL);
+                path.rewind();
+                path.moveTo(q[0], q[1]); path.lineTo(q[2], q[3]); path.lineTo(q[4], q[5]); path.lineTo(q[6], q[7]); path.close();
+                canvas.drawPath(path, paint);
+                canvas.drawCircle(shape.x1, shape.y1, shape.size / 2, paint);
+                canvas.drawCircle(shape.x2, shape.y2, shape.size2 / 2, paint);
+            } else if (shape.circle()) {
                 paint.setStyle(shape.fill ? Paint.Style.FILL : Paint.Style.STROKE);
                 canvas.drawCircle(shape.x1, shape.y1, shape.size, paint);
             } else {
@@ -58,10 +68,13 @@ class ExerciseAnimationView extends View {
             case ExerciseMotion.FLOOR: return Charts.PALE;
             case ExerciseMotion.GEAR: return 0xff8a948f;
             case ExerciseMotion.PLATE: return 0xff4d5753;
-            case ExerciseMotion.FAR: return 0xff9fbfb2;
+            case ExerciseMotion.FAR: return 0xff9dbdb0;
+            case ExerciseMotion.OUTLINE: return 0xffffffff;
+            case ExerciseMotion.HOT: return 0xffe8601f;
+            case ExerciseMotion.HOT_FAR: return 0xfff2b796;
             case ExerciseMotion.CABLE: return 0xff6d7773;
             case ExerciseMotion.BENCH: return 0xffd8e2dd;
-            default: return Charts.GREEN;
+            default: return 0xff1d4a3d;
         }
     }
 }

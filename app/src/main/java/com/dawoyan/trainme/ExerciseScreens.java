@@ -103,6 +103,12 @@ final class ExerciseScreens {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(200));
             lp.setMargins(0, a.dp(4), 0, a.dp(4));
             a.root.addView(demo, lp);
+            ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
+            TextView works = new TextView(a);
+            works.setText(a.t("● Works: ", "● Работают: ") + muscleNames(known.muscles));
+            works.setTextSize(15); works.setTextColor(0xffc4501b); works.setTypeface(null, 1);
+            works.setPadding(a.dp(4), a.dp(2), 0, 0);
+            a.root.addView(works);
         }
 
         heading(a.t("Last training", "Последняя тренировка"));
@@ -167,6 +173,18 @@ final class ExerciseScreens {
         double top = Math.max(w, m);
         a.toast(record > 0 && top > record + .05 ? a.t("Saved. New top weight: ", "Сохранено. Новый рекорд: ") + weight(top) : a.t("Saved", "Сохранено"));
         exercise(name, from);
+    }
+    /** "Quadriceps, Glutes" in the app language. */
+    private String muscleNames(String muscles) {
+        if (!a.ru) return muscles;
+        StringBuilder out = new StringBuilder();
+        for (String m : muscles.split(",\\s*")) {
+            String name = m;
+            for (ExerciseCatalog.Group g : ExerciseCatalog.GROUPS)
+                for (int i = 0; i < g.parts.length; i++) if (g.parts[i].equals(m)) name = g.partsRu[i];
+            out.append(out.length() > 0 ? ", " : "").append(name);
+        }
+        return out.toString();
     }
     private static double value(EditText e) { return TrainingStats.number(e.getText().toString()); }
     private static String plain(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }

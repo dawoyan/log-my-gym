@@ -14,17 +14,32 @@ import java.util.List;
  * towards the viewer's other side, which is how a front view shows arms coming together.
  */
 final class ExerciseMotion {
-    static final int FLOOR = 0, GEAR = 1, PLATE = 2, FAR = 3, NEAR = 4, CABLE = 5, BENCH = 6;
-    private static final float TORSO = 30, THIGH = 22, SHIN = 22, UPPER = 16, FORE = 15, FOOT = 6, HEAD = 6, NECK = 8;
+    static final int FLOOR = 0, GEAR = 1, PLATE = 2, FAR = 3, NEAR = 4, CABLE = 5, BENCH = 6, OUTLINE = 7, HOT = 8, HOT_FAR = 9;
+    private static final float TORSO = 30, THIGH = 22, SHIN = 22, UPPER = 16, FORE = 15, FOOT = 6, HEAD = 6.4f, NECK = 8.5f;
     private static final float REL = 999;
 
-    /** A line (r == 0 is not used) or a circle (x2 is NaN). Width and radius are in figure units. */
+    /**
+     * A line with round ends, a circle (x2 is NaN, size is the radius), or a body segment (tapered):
+     * a filled shape whose width goes from size at the first end to size2 at the second.
+     */
     static final class Shape {
-        final int role; final float x1, y1, x2, y2, size; final boolean fill;
+        final int role; final float x1, y1, x2, y2, size, size2; final boolean fill;
         Shape(int role, float x1, float y1, float x2, float y2, float size, boolean fill) {
-            this.role = role; this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.size = size; this.fill = fill;
+            this(role, x1, y1, x2, y2, size, size, fill);
+        }
+        Shape(int role, float x1, float y1, float x2, float y2, float size, float size2, boolean fill) {
+            this.role = role; this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.size = size; this.size2 = size2; this.fill = fill;
         }
         boolean circle() { return Float.isNaN(x2); }
+        boolean tapered() { return !circle() && fill; }
+
+        /** Corners of the band between the two end circles of a tapered segment: x, y four times. */
+        float[] band() {
+            float dx = x2 - x1, dy = y2 - y1, len = (float) Math.hypot(dx, dy);
+            if (len < 0.01f) len = 0.01f;
+            float nx = -dy / len, ny = dx / len, r1 = size / 2, r2 = size2 / 2;
+            return new float[]{x1 + nx * r1, y1 + ny * r1, x2 + nx * r2, y2 + ny * r2, x2 - nx * r2, y2 - ny * r2, x1 - nx * r1, y1 - ny * r1};
+        }
     }
 
     private static final int BAR = 1, DUMBBELL = 2, WEIGHT_PLATE = 3, CABLE_TO = 4, LINE = 5, PAD = 6, SLED = 7, BAR_FIXED = 8;
@@ -34,6 +49,8 @@ final class ExerciseMotion {
     }
 
     final boolean front;
+    /** Which body parts the exercise works; drawn in the highlight colour. */
+    private boolean thighs, calves, glutes, abs, trunk, shoulders, upperArms;
     final char root;            // 'h' hip, 'f' near ankle, 'w' near hand
     final float floor, rotate;  // floor height (NaN: none); front views can be turned to show lying down
     private final float[] a, b;
@@ -79,7 +96,23 @@ final class ExerciseMotion {
     static ExerciseMotion of(String name) {
         ExerciseCatalog.Exercise e = ExerciseCatalog.find(name);
         if (e == null) return null;
-        switch (e.en) {
+        ExerciseMotion m = build(e.en);
+        if (m != null) m.works(e.muscles);
+        return m;
+    }
+
+    private void works(String muscles) {
+        thighs = muscles.contains("Quadriceps") || muscles.contains("Hamstrings");
+        calves = muscles.contains("Calves");
+        glutes = muscles.contains("Glutes");
+        abs = muscles.contains("Abdominals");
+        trunk = muscles.contains("Chest") || muscles.contains("Back");
+        shoulders = muscles.contains("Shoulders");
+        upperArms = muscles.contains("Biceps") || muscles.contains("Triceps");
+    }
+
+    private static ExerciseMotion build(String en) {
+        switch (en) {
             // Legs
             case "Squats": return side('f', p(50, 92, 180, 0, 0, 0, 0, -40, 160, -40, 160),
                 p(50, 92, 145, 80, -25, 80, -25, -75, 125, -75, 125), BARBELL);
@@ -189,30 +222,30 @@ final class ExerciseMotion {
             if (front && g.v.length > 2) out.add(rot(new Shape(GEAR, g.v[2], g.v[3], Float.NaN, 0, 2.6f, true)));
         }
         for (Gear g : gear) if (g.kind == PAD) out.add(rot(new Shape(GEAR, g.v[0], g.v[1], s.ankleA[0], s.ankleA[1], 2.5f, false)));
+        // Far side first and paler; in a front view both sides are equally near.
         int far = front ? NEAR : FAR;
-        limb(out, far, s.shoulderB, s.elbowB, s.handB);
-        limb(out, far, s.hipB, s.kneeB, s.ankleB);
-        out.add(rot(new Shape(far, s.ankleB[0], s.ankleB[1], s.toeB[0], s.toeB[1], 4, false)));
+        arm(out, far, s.shoulderB, s.elbowB, s.handB);
+        leg(out, far, s.hipB, s.kneeB, s.ankleB, s.toeB);
         if (!front) for (Gear g : gear) if (g.kind == DUMBBELL) dumbbell(out, s.handB, FAR);
-        out.add(rot(new Shape(NEAR, s.hip[0], s.hip[1], s.neck[0], s.neck[1], 6, false)));
-        if (front) {
-            out.add(rot(new Shape(NEAR, s.shoulderA[0], s.shoulderA[1], s.shoulderB[0], s.shoulderB[1], 5, false)));
-            out.add(rot(new Shape(NEAR, s.hipA[0], s.hipA[1], s.hipB[0], s.hipB[1], 5, false)));
-        }
-        out.add(rot(new Shape(NEAR, s.head[0], s.head[1], Float.NaN, 0, HEAD, true)));
-        limb(out, NEAR, s.hipA, s.kneeA, s.ankleA);
-        out.add(rot(new Shape(NEAR, s.ankleA[0], s.ankleA[1], s.toeA[0], s.toeA[1], 4.5f, false)));
+        torso(out, s, q[15]);
+        leg(out, NEAR, s.hipA, s.kneeA, s.ankleA, s.toeA);
         for (Gear g : gear) if (g.kind == SLED) {
             float dx = s.toeA[0] - s.ankleA[0], dy = s.toeA[1] - s.ankleA[1], len = (float) Math.hypot(dx, dy);
-            float ux = dx / len, uy = dy / len, cx = s.ankleA[0] + ux * 3 - uy * 2.5f, cy = s.ankleA[1] + uy * 3 + ux * 2.5f;
+            float ux = dx / len, uy = dy / len, cx = s.ankleA[0] + ux * 3 - uy * 3.5f, cy = s.ankleA[1] + uy * 3 + ux * 3.5f;
             out.add(rot(new Shape(GEAR, cx - ux * 12, cy - uy * 12, cx + ux * 12, cy + uy * 12, 4, false)));
         }
-        limb(out, NEAR, s.shoulderA, s.elbowA, s.handA);
+        arm(out, NEAR, s.shoulderA, s.elbowA, s.handA);
         for (Gear g : gear) {
             if (g.kind == BAR) out.add(rot(new Shape(PLATE, s.handA[0], s.handA[1], Float.NaN, 0, 7, true)));
             if (g.kind == DUMBBELL) { dumbbell(out, s.handA, NEAR); if (front) dumbbell(out, s.handB, NEAR); }
             if (g.kind == WEIGHT_PLATE) out.add(rot(new Shape(PLATE, (s.handA[0] + s.handB[0]) / 2, (s.handA[1] + s.handB[1]) / 2, Float.NaN, 0, 6, true)));
             if (g.kind == PAD) out.add(rot(new Shape(PLATE, s.ankleA[0], s.ankleA[1], Float.NaN, 0, 3.6f, true)));
+        }
+        // Glutes and shoulders are round patches on top, so a bar resting on them does not hide them.
+        if (glutes) out.add(rot(new Shape(HOT, s.hip[0], s.hip[1], Float.NaN, 0, front ? 7 : 6.2f, true)));
+        if (shoulders) {
+            out.add(rot(new Shape(HOT, s.shoulderA[0], s.shoulderA[1], Float.NaN, 0, 4.3f, true)));
+            if (front) out.add(rot(new Shape(HOT, s.shoulderB[0], s.shoulderB[1], Float.NaN, 0, 4.3f, true)));
         }
         return out;
     }
@@ -221,10 +254,51 @@ final class ExerciseMotion {
         out.add(rot(new Shape(role == NEAR ? PLATE : FAR, hand[0], hand[1], Float.NaN, 0, 3.8f, true)));
     }
 
-    private void limb(List<Shape> out, int role, float[] from, float[] mid, float[] to) {
-        float w = role == NEAR ? 5 : 4.5f;
-        out.add(rot(new Shape(role, from[0], from[1], mid[0], mid[1], w, false)));
-        out.add(rot(new Shape(role, mid[0], mid[1], to[0], to[1], w, false)));
+    // ---- Silhouette ---------------------------------------------------------------------------
+    // Body segments are filled shapes that narrow towards the hands and feet. In a side view the near
+    // arm and leg get a thin outline in the background colour, so they stay visible over the body.
+
+    private void segment(List<Shape> out, int role, float[] p1, float[] p2, float w1, float w2) {
+        out.add(rot(new Shape(role, p1[0], p1[1], p2[0], p2[1], w1, w2, true)));
+    }
+
+    private void outlined(List<Shape> out, int role, float[][] points, float[] widths, boolean... hot) {
+        if (role == NEAR && !front)
+            for (int i = 0; i + 1 < points.length; i++) segment(out, OUTLINE, points[i], points[i + 1], widths[i] + 2.2f, widths[i + 1] + 2.2f);
+        for (int i = 0; i + 1 < points.length; i++) segment(out, i < hot.length ? hot(role, hot[i]) : role, points[i], points[i + 1], widths[i], widths[i + 1]);
+    }
+
+    private static int hot(int role, boolean worked) { return !worked ? role : role == FAR ? HOT_FAR : HOT; }
+
+    private void arm(List<Shape> out, int role, float[] shoulder, float[] elbow, float[] hand) {
+        float[] hand2 = toward(elbow, hand, 2.2f);
+        outlined(out, role, new float[][]{shoulder, elbow, hand, hand2}, front ? new float[]{5.6f, 4.4f, 3.4f, 4.2f} : new float[]{6.4f, 4.8f, 3.6f, 4.4f}, upperArms);
+    }
+
+    private void leg(List<Shape> out, int role, float[] hip, float[] knee, float[] ankle, float[] toe) {
+        outlined(out, role, new float[][]{hip, knee, ankle, toe}, front ? new float[]{8.5f, 6, 4.2f, 3.4f} : new float[]{10.5f, 7, 4.6f, 3.4f}, thighs, calves);
+    }
+
+    private void torso(List<Shape> out, Skeleton s, float scale) {
+        float[] chest = toward(s.hip, s.neck, -4 * scale);
+        if (front) {
+            float[] waist = toward(s.hip, s.neck, -15 * scale);
+            segment(out, hot(NEAR, abs), s.hip, waist, 15, 12.5f);
+            segment(out, hot(NEAR, trunk), waist, chest, 12.5f, 17);
+        } else {
+            float[] waist = toward(s.hip, s.neck, -16 * scale);
+            segment(out, hot(NEAR, abs), s.hip, waist, 12, 11);
+            segment(out, hot(NEAR, trunk), waist, chest, 11, 12.5f);
+        }
+        segment(out, NEAR, s.neck, s.head, 4.6f, 4.6f);
+        out.add(rot(new Shape(NEAR, s.head[0], s.head[1], Float.NaN, 0, HEAD, true)));
+    }
+
+    /** The point at distance d past `to` along the line from `from` (negative: back towards `from`). */
+    private static float[] toward(float[] from, float[] to, float d) {
+        float dx = to[0] - from[0], dy = to[1] - from[1], len = (float) Math.hypot(dx, dy);
+        if (len < 0.01f) return to.clone();
+        return new float[]{to[0] + dx / len * d, to[1] + dy / len * d};
     }
 
     private Shape rot(Shape s) {
@@ -233,7 +307,7 @@ final class ExerciseMotion {
         float x1 = (float) (50 + (s.x1 - 50) * c - (s.y1 - 50) * n), y1 = (float) (50 + (s.x1 - 50) * n + (s.y1 - 50) * c);
         if (s.circle()) return new Shape(s.role, x1, y1, Float.NaN, 0, s.size, s.fill);
         float x2 = (float) (50 + (s.x2 - 50) * c - (s.y2 - 50) * n), y2 = (float) (50 + (s.x2 - 50) * n + (s.y2 - 50) * c);
-        return new Shape(s.role, x1, y1, x2, y2, s.size, s.fill);
+        return new Shape(s.role, x1, y1, x2, y2, s.size, s.size2, s.fill);
     }
 
     /** {left, top, right, bottom} covering the whole movement, used to fit the view. */
@@ -242,7 +316,7 @@ final class ExerciseMotion {
         float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, btm = -Float.MAX_VALUE;
         for (int i = 0; i <= 10; i++) for (Shape s : frame(i / 10f)) {
             if (s.role == FLOOR) { btm = Math.max(btm, s.y1 + 1); continue; }
-            float pad = s.circle() ? s.size : s.size / 2;
+            float pad = s.circle() ? s.size : Math.max(s.size, s.size2) / 2;
             float[] xs = s.circle() ? new float[]{s.x1} : new float[]{s.x1, s.x2}, ys = s.circle() ? new float[]{s.y1} : new float[]{s.y1, s.y2};
             for (float x : xs) { l = Math.min(l, x - pad); r = Math.max(r, x + pad); }
             for (float y : ys) { t = Math.min(t, y - pad); btm = Math.max(btm, y + pad); }
