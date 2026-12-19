@@ -40,6 +40,7 @@ final class ExerciseScreens {
 
     void body() {
         a.page(a.t("Choose a muscle group", "Выберите группу мышц"));
+        if (a.prefs.getLong("session_start", 0) > 0) a.backTo = a::session;
         a.text(a.t("Tap a muscle on the body, or use the list below.", "Нажмите на мышцу или выберите группу в списке."));
         BodyView body = new BodyView(a, this::group);
         body.setContentDescription(a.t("Human body, front and back. The same groups are listed below.", "Тело человека спереди и сзади. Те же группы есть в списке ниже."));
@@ -66,8 +67,16 @@ final class ExerciseScreens {
         a.page(g.title(a.ru));
         a.backTo = this::body;
         a.text(a.t("Choose an exercise.", "Выберите упражнение."));
-        List<String> names = TrainingStats.logged(a.entries, id);
-        for (ExerciseCatalog.Exercise e : ExerciseCatalog.inGroup(id)) if (!names.contains(e.en)) names.add(e.en);
+        a.secondary(a.t("Add new exercise", "Добавить новое упражнение"), () -> a.customEditor.quickAdd(id, x -> group(id)));
+        List<String> names = namesForGroup(id);
+        String goal = a.traineeGoal();
+        if (!goal.isEmpty() && !a.master.contains("exercise_order:" + id)) {
+            java.util.Collections.sort(names, (x,y) -> Integer.compare(recommendation(y, goal), recommendation(x, goal)));
+            a.text(a.t("Suggested first for: ", "Сначала рекомендации для цели: ") + a.goalName(goal));
+        }
+        sortByRating(names);
+        a.text(a.t("Like or dislike an exercise on its detail screen to change its position.", "Отметьте упражнение на его странице, чтобы изменить его место в списке."));
+        if (a.master.getBoolean("ai_enabled", false)) a.secondary(a.t("Ask Gemma for suggestions", "Спросить Gemma об упражнениях"), () -> a.gymAi.suggestForGroup(id));
         for (String name : names) {
             List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
             String detail = a.t("Not logged yet", "Записей пока нет");
@@ -75,7 +84,8 @@ final class ExerciseScreens {
                 TrainingStats.Day best = TrainingStats.best(days);
                 detail = when(days.get(days.size() - 1).date) + (best == null ? "" : "\n" + a.t("Top weight ", "Лучший вес ") + weight(best.top));
             }
-            card(ExerciseCatalog.display(name, a.ru), detail, () -> exercise(name, () -> group(id)));
+            if (!goal.isEmpty() && recommendation(name, goal) > 0) detail = a.t("Suggested for this goal", "Подходит для цели") + " · " + detail;
+            exerciseCard(name, detail, () -> { if (a.prefs.getString("exercise_active", "").isEmpty()) a.prefs.edit().remove("selected_equipment_id").remove("selected_equipment_name").apply(); chooseExercise(name, id); });
         }
         a.secondary(a.t("Another exercise", "Другое упражнение"), () -> {
             a.scanKey = ""; a.scanSuggestion = "";
@@ -86,11 +96,225 @@ final class ExerciseScreens {
         a.back();
     }
 
+    private org.json.JSONArray custom() { try { return new org.json.JSONArray(a.master.getString("custom_exercises", "[]")); } catch (Exception e) { return new org.json.JSONArray(); } }
+    private String customGroup(String name) { org.json.JSONArray all=custom(); for(int i=0;i<all.length();i++){JSONObject o=all.optJSONObject(i); if(o!=null&&o.optString("name").equalsIgnoreCase(name)) return o.optString("group");} return ""; }
+    private List<String> namesForGroup(String id) {
+        List<String> names=TrainingStats.logged(a.entries,id);
+        for(ExerciseCatalog.Exercise e:ExerciseCatalog.inGroup(id)) if(!names.contains(e.en)) names.add(e.en);
+        org.json.JSONArray custom=custom();for(int i=0;i<custom.length();i++){JSONObject o=custom.optJSONObject(i);if(o!=null&&id.equals(o.optString("group"))&&!names.contains(o.optString("name")))names.add(o.optString("name"));}
+        try { org.json.JSONArray saved=new org.json.JSONArray(a.master.getString("exercise_order:"+id,"[]")); List<String> ordered=new ArrayList<>();for(int i=0;i<saved.length();i++){String name=saved.optString(i);if(names.contains(name)&&!ordered.contains(name))ordered.add(name);}for(String name:names)if(!ordered.contains(name))ordered.add(name);return ordered; } catch(Exception e){return names;}
+    }
+    int rating(String name) { return a.prefs.getInt("exercise_rating:" + ExerciseCatalog.canonical(name), 0); }
+    void sortByRating(List<String> names) { java.util.Collections.sort(names, (x, y) -> Integer.compare(rating(y), rating(x))); }
+    private void setRating(String name, int value) {
+        a.prefs.edit().putInt("exercise_rating:" + ExerciseCatalog.canonical(name), rating(name) == value ? 0 : value).apply();
+    }
+    void editMenu() {
+        a.page(a.t("Edit exercises", "Изменить упражнения"));
+        a.backTo = a::mainMenu;
+        a.text(a.t("Choose a muscle group to add or edit exercises and arrange their order.", "Выберите группу мышц, чтобы добавлять и изменять упражнения и их порядок."));
+        for (ExerciseCatalog.Group group : ExerciseCatalog.GROUPS) a.secondary(group.title(a.ru), () -> editGroup(group.id));
+        a.back();
+    }
+    void editGroup(String id) {
+        a.page(ExerciseCatalog.group(id).title(a.ru));
+        a.backTo = this::editMenu;
+        a.text(a.t("Choose an exercise to edit its muscles and equipment. Exercise names keep their training history.", "Выберите упражнение, чтобы изменить мышцы и оборудование. Названия сохраняют историю тренировок."));
+        a.secondary(a.t("Add exercise", "Добавить упражнение"), () -> a.customEditor.start(id, ""));
+        a.secondary(a.t("Arrange exercise order", "Изменить порядок упражнений"), () -> reorder(id));
+        for (String name : namesForGroup(id)) if (ExerciseCatalog.find(name) != null || a.customEditor.find(name) != null) a.exerciseSecondary(name,ExerciseCatalog.display(name, a.ru), () -> a.customEditor.start(id, name));
+        a.back();
+    }
+    private void reorder(String id) {
+        a.page(a.t("Arrange exercises", "Порядок упражнений"));
+        a.backTo = () -> editGroup(id);
+        a.text(a.t("Touch and hold an exercise, then drag it up or down. Your order is saved automatically.", "Нажмите и удерживайте упражнение, затем перетащите его вверх или вниз. Порядок сохраняется автоматически."));
+        List<String> names = namesForGroup(id);
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        a.root.addView(list, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.ScrollView scroll = (android.widget.ScrollView) a.root.getParent();
+        for (String name : names) {
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(a.dp(16), a.dp(8), a.dp(12), a.dp(8));
+            row.setBackground(a.shape(0xffffffff, 12));
+            row.setTag(name);
+            TextView label = new TextView(a);
+            label.setText(ExerciseCatalog.display(name, a.ru));
+            a.exerciseIcon(label,name);
+            label.setTextSize(17); label.setTextColor(Charts.INK);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView handle = new TextView(a);
+            handle.setText("☰"); handle.setTextSize(23); handle.setTextColor(Charts.MUTED);
+            handle.setGravity(Gravity.CENTER);
+            handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(handle, new LinearLayout.LayoutParams(a.dp(48), a.dp(48)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(0, a.dp(4), 0, a.dp(4));
+            list.addView(row, lp);
+            row.setContentDescription(ExerciseCatalog.display(name, a.ru) + ". " + a.t("Hold and drag to reorder", "Удерживайте и перетащите для изменения порядка"));
+            row.setOnLongClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                v.setBackground(a.shape(0xffffd21c,12)); boolean ok=v.startDragAndDrop(android.content.ClipData.newPlainText("exercise", name), new View.DragShadowBuilder(v), v, 0); if(!ok)v.setBackground(a.shape(0xffffffff,12)); return ok;
+            });
+            row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(0x01020001, a.t("Move up", "Вверх")));
+                    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(0x01020002, a.t("Move down", "Вниз")));
+                }
+                @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                    int delta = action == 0x01020001 ? -1 : action == 0x01020002 ? 1 : 0;
+                    if (delta == 0) return super.performAccessibilityAction(host, action, args);
+                    int from = list.indexOfChild(host), to = from + delta;
+                    if (to < 0 || to >= list.getChildCount()) return false;
+                    list.removeView(host); list.addView(host, to); saveExerciseOrder(id, list);
+                    host.announceForAccessibility(a.t("Moved to position ", "Новая позиция: ") + (to + 1));
+                    host.requestFocus();
+                    return true;
+                }
+            });
+        }
+        final View[] dragging = {null};
+        final int[] pointerY = {0};
+        final Runnable[] autoScroll = {null};
+        Runnable place = () -> {
+            View row = dragging[0]; if (row == null) return;
+            int[] location = new int[2]; list.getLocationOnScreen(location);
+            int y = pointerY[0] - location[1], target = list.getChildCount() - 1;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View child = list.getChildAt(i);
+                if (y < child.getTop() + child.getHeight() / 2) { target = i; break; }
+            }
+            int from = list.indexOfChild(row);
+            if (from >= 0 && target != from) { list.removeView(row); list.addView(row, target); }
+        };
+        autoScroll[0] = () -> {
+            if (dragging[0] == null) return;
+            int[] location = new int[2]; scroll.getLocationOnScreen(location);
+            int edge = a.dp(72), y = pointerY[0] - location[1];
+            int amount = y < edge ? -a.dp(12) : y > scroll.getHeight() - edge ? a.dp(12) : 0;
+            if (amount != 0) { scroll.scrollBy(0, amount); place.run(); }
+            list.postDelayed(autoScroll[0], 40);
+        };
+        list.setOnDragListener((view, event) -> {
+            switch (event.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    if (!(event.getLocalState() instanceof View) || list.indexOfChild((View) event.getLocalState()) < 0) return false;
+                    dragging[0] = (View) event.getLocalState();
+                    int[] start = new int[2]; list.getLocationOnScreen(start); pointerY[0] = start[1] + (int) event.getY();
+                    list.post(autoScroll[0]); return true;
+                case android.view.DragEvent.ACTION_DRAG_LOCATION:
+                    int[] location = new int[2]; list.getLocationOnScreen(location); pointerY[0] = location[1] + (int) event.getY();
+                    place.run(); return true;
+                case android.view.DragEvent.ACTION_DROP:
+                    saveExerciseOrder(id, list); return true;
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                    if (dragging[0] != null) dragging[0].setBackground(a.shape(0xffffffff,12));
+                    dragging[0] = null; list.removeCallbacks(autoScroll[0]);
+                    if (!event.getResult()) reorder(id);
+                    return true;
+                default: return true;
+            }
+        });
+        a.back();
+    }
+    private void saveExerciseOrder(String id, LinearLayout list) {
+        org.json.JSONArray order = new org.json.JSONArray();
+        for (int i = 0; i < list.getChildCount(); i++) order.put((String) list.getChildAt(i).getTag());
+        a.master.edit().putString("exercise_order:" + id, order.toString()).apply();
+    }
+
+    // Simple goal-based ordering, not a personalized prescription or a substitute for trainer judgment.
+    private int recommendation(String name, String goal) {
+        String list;
+        switch (goal) {
+            case "strength": list="Squats|Leg press|Deadlift|Bench press|Barbell row|Overhead press|Pull-ups|Barbell curl|Cable crunch"; break;
+            case "muscle": list="Leg press|Leg extension|Leg curl|Hip thrust|Incline dumbbell press|Chest fly|Lat pulldown|Seated cable row|Lateral raise|Barbell curl|Triceps pushdown|Cable crunch"; break;
+            case "endurance": list="Lunges|Calf raise|Push-ups|Cable crossover|Seated cable row|Face pull|Hammer curl|Triceps dips|Crunches|Russian twist"; break;
+            case "fitness": list="Squats|Lunges|Push-ups|Bench press|Lat pulldown|Seated cable row|Overhead press|Hammer curl|Crunches"; break;
+            default: return 0;
+        }
+        for (String item : list.split("\\|")) if (item.equalsIgnoreCase(name)) return 1;
+        return 0;
+    }
+
+    void chooseExercise(String name, String group) {
+        if (a.prefs.getLong("session_start", 0) == 0) { exercise(name, () -> group(group)); return; }
+        String active = a.prefs.getString("exercise_active", "");
+        if (!active.isEmpty() && !active.equals(name)) {
+            new android.app.AlertDialog.Builder(a).setTitle(a.t("Another exercise is active", "Другое упражнение активно"))
+                .setMessage(a.t("Save the current exercise before starting another one.", "Сохраните текущее упражнение перед началом другого."))
+                .setPositiveButton(a.t("Open current exercise", "Открыть текущее упражнение"), (d, w) -> exercise(active, a::session))
+                .setNegativeButton(a.t("Cancel", "Отмена"), null).show();
+            return;
+        }
+        if (active.isEmpty()) a.startExercise(name);
+        exercise(name, () -> group(group));
+    }
+
+    private void exerciseCard(String name, String detail, Runnable click) {
+        ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
+        LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(a.dp(10), a.dp(6), a.dp(14), a.dp(6)); row.setBackground(a.shape(0xffffffff, 12));
+        BodyView image = new BodyView(a, ignored -> {});
+        JSONObject custom = a.customEditor.find(name);
+        String selectedMuscles = custom != null ? custom.optString("muscles", "") : known != null ? known.muscles : "";
+        if (selectedMuscles.isEmpty() && custom != null) selectedMuscles = android.text.TextUtils.join(", ", ExerciseCatalog.group(custom.optString("group")).parts);
+        image.highlightMuscles(selectedMuscles);
+        image.setContentDescription(a.t("Muscles: ", "Мышцы: ") + muscleNames(selectedMuscles));
+        row.addView(image, new LinearLayout.LayoutParams(a.dp(64), a.dp(90)));
+        ExerciseMotion motion = ExerciseMotion.of(name);
+        if (motion != null) {
+            ExerciseAnimationView demonstration = new ExerciseAnimationView(a, motion);
+            demonstration.setClickable(false);
+            demonstration.setFocusable(false);
+            demonstration.setBackground(a.shape(0xfffff6d7, 10));
+            demonstration.setContentDescription(a.t("Exercise movement: ", "Как выполняется упражнение: ") + ExerciseCatalog.display(name, a.ru));
+            LinearLayout.LayoutParams demoSize = new LinearLayout.LayoutParams(a.dp(76), a.dp(90));
+            demoSize.setMargins(a.dp(4), 0, 0, 0);
+            row.addView(demonstration, demoSize);
+        }
+        if (custom != null) {
+            EquipmentIcon icon = new EquipmentIcon(a, custom.optString("icon", "machine"));
+            icon.setBackground(a.shape(0xfffff6d7, 10)); icon.setContentDescription(a.t("Equipment icon", "Значок оборудования"));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(a.dp(76), a.dp(90)); size.setMargins(a.dp(4),0,0,0); row.addView(icon,size);
+        }
+        LinearLayout labels = new LinearLayout(a); labels.setOrientation(LinearLayout.VERTICAL); labels.setPadding(a.dp(10), 0, 0, 0);
+        TextView title = new TextView(a), desc = new TextView(a); title.setText(ExerciseCatalog.display(name, a.ru)); a.equipmentIcon(title,custom==null?EquipmentIcon.infer(name):custom.optString("icon","machine")); title.setTextSize(16); title.setTypeface(null, 1); title.setTextColor(Charts.INK);
+        desc.setText((selectedMuscles.isEmpty() ? "" : muscleNames(selectedMuscles) + "\n") + detail); desc.setTextSize(14); desc.setTextColor(Charts.MUTED);
+        labels.addView(title); labels.addView(desc); row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, a.dp(4), 0, a.dp(4)); a.root.addView(row, lp);
+        a.pressable(row); row.setOnClickListener(v -> click.run());
+    }
+
     // ---- One exercise --------------------------------------------------------------------------
 
     void exercise(String name, Runnable from) {
         a.page(ExerciseCatalog.display(name, a.ru));
         a.backTo = from;
+        int currentRating = rating(name);
+        a.text(a.t("Your rating: ", "Ваша оценка: ") + (currentRating > 0 ? a.t("Liked", "Нравится") : currentRating < 0 ? a.t("Disliked", "Не нравится") : a.t("Not rated", "Нет оценки")));
+        LinearLayout ratingButtons = new LinearLayout(a);
+        for (int value : new int[]{1, -1}) {
+            TextView icon = new TextView(a); icon.setText(value > 0 ? "👍" : "👎"); icon.setTextSize(24); icon.setGravity(Gravity.CENTER);
+            icon.setContentDescription(value > 0 ? a.t("Like exercise", "Нравится упражнение") : a.t("Dislike exercise", "Не нравится упражнение"));
+            icon.setSelected(currentRating == value); icon.setBackground(a.shape(currentRating == value ? 0xffffd21c : 0xfff4ebcf, 12));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(a.dp(56), a.dp(52)); size.setMargins(0, 0, a.dp(10), 0); ratingButtons.addView(icon, size);
+            icon.setOnClickListener(v -> { setRating(name, value); exercise(name, from); });
+        }
+        a.root.addView(ratingButtons);
+        boolean active = name.equals(a.prefs.getString("exercise_active", "")) && a.prefs.getLong("session_start", 0) > 0;
+        if (active) {
+            TextView timer = a.text(a.formatMillis(a.exerciseMillis())); timer.setTextSize(36); timer.setTypeface(null, 1); timer.setTextColor(Charts.GREEN);
+            boolean running = a.prefs.getLong("exercise_running_since", 0) > 0;
+            a.text(running ? a.t("Exercise timer is running", "Таймер упражнения идёт") : a.t("Exercise timer is paused", "Таймер упражнения на паузе"));
+            a.timerTick = new Runnable() { public void run() { timer.setText(a.formatMillis(a.exerciseMillis())); a.timerHandler.postDelayed(this, 1000); } };
+            a.timerHandler.postDelayed(a.timerTick, 1000);
+            a.button(running ? a.t("Pause timer", "Пауза") : a.t("Resume timer", "Продолжить таймер"), () -> { if (running) a.pauseExercise(); else a.resumeExercise(); exercise(name, from); });
+        }
+        JSONObject customItem = a.customEditor.find(name);
         List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
         TrainingStats.Day last = days.isEmpty() ? null : days.get(days.size() - 1), best = TrainingStats.best(days);
 
@@ -105,8 +329,8 @@ final class ExerciseScreens {
             a.root.addView(demo, lp);
             ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
             TextView works = new TextView(a);
-            works.setText(a.t("● Works: ", "● Работают: ") + muscleNames(known.muscles));
-            works.setTextSize(15); works.setTextColor(0xffc4501b); works.setTypeface(null, 1);
+            works.setText(a.t("● Works: ", "● Работают: ") + muscleNames(customItem != null ? customItem.optString("muscles", known.muscles) : known.muscles));
+            works.setTextSize(15); works.setTextColor(0xff735400); works.setTypeface(null, 1);
             works.setPadding(a.dp(4), a.dp(2), 0, 0);
             a.root.addView(works);
         }
@@ -131,6 +355,7 @@ final class ExerciseScreens {
         EditText reps = stepper(a.t("Repeats per set", "Повторы в подходе"), previous == null ? "10" : previous.optString("reps"), "", 1, null);
         EditText work = stepper(a.t("Working weight, ", "Рабочий вес, ") + unit(), previous == null || last.working <= 0 ? "" : TrainingStats.format(TrainingStats.working(previous, lb())), "0", step, null);
         EditText max = stepper(a.t("Maximum weight, ", "Максимальный вес, ") + unit(), "", a.t("optional", "необяз."), step, work);
+        if (active) { draft(name, "sets", sets); draft(name, "reps", reps); draft(name, "work", work); draft(name, "max", max); }
         a.text(a.t("The working weight is filled in next time. Add a maximum only if you lifted heavier today.",
             "Рабочий вес подставится в следующий раз. Максимум укажите, только если сегодня поднимали больше."));
         a.button(a.t("Save exercise", "Сохранить упражнение"), () -> save(name, from, best == null ? 0 : best.top, sets, reps, work, max));
@@ -151,13 +376,26 @@ final class ExerciseScreens {
         a.back();
     }
 
+    private void draft(String name, String key, EditText input) {
+        String prefix = "draft:" + name + ":" + key;
+        if (a.prefs.contains(prefix)) input.setText(a.prefs.getString(prefix, ""));
+        android.content.SharedPreferences owner = a.prefs;
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) { owner.edit().putString(prefix, s.toString()).apply(); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+    }
+
     private void save(String name, Runnable from, double record, EditText sets, EditText reps, EditText work, EditText max) {
         double s = value(sets), r = value(reps), w = value(work), m = value(max);
         if (s < 1 || r < 1 || s != Math.rint(s) || r != Math.rint(r)) { a.toast(a.t("Enter whole numbers of sets and repeats", "Введите целое число подходов и повторов")); return; }
         if (m > 0 && m < w) { a.toast(a.t("The maximum cannot be lower than the working weight", "Максимум не может быть меньше рабочего веса")); return; }
         ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
         String muscles = known == null ? "" : known.muscles;
-        if (known == null) for (TrainingStats.Day d : TrainingStats.days(a.entries, name, lb()))
+        JSONObject edited = a.customEditor.find(name);
+        if (edited != null) { muscles=edited.optString("muscles", ""); if(muscles.isEmpty()) muscles=android.text.TextUtils.join(", ", ExerciseCatalog.group(edited.optString("group")).parts); }
+        if (known == null && customGroup(name).isEmpty()) for (TrainingStats.Day d : TrainingStats.days(a.entries, name, lb()))
             for (JSONObject o : d.records) if (!o.optString("muscles").isEmpty()) muscles = o.optString("muscles");
         try {
             JSONObject o = new JSONObject();
@@ -166,13 +404,18 @@ final class ExerciseScreens {
             o.put("sets", TrainingStats.format(s)); o.put("reps", TrainingStats.format(r));
             o.put("weight", plain(w)); o.put("max_weight", m > 0 ? plain(m) : "");
             o.put("unit", lb() ? "lb" : "kg");
+            String equipmentId=a.prefs.getString("selected_equipment_id", ""); if (!equipmentId.isEmpty()) { o.put("equipment_id", equipmentId); o.put("equipment", a.prefs.getString("selected_equipment_name", "")); }
+            if (name.equals(a.prefs.getString("exercise_active", ""))) { o.put("duration_seconds", a.exerciseMillis() / 1000); o.put("start_millis",a.prefs.getLong("exercise_started_at",System.currentTimeMillis())); o.put("end_millis",System.currentTimeMillis()); }
             a.entries.put(o);
             a.persist();
         } catch (JSONException e) { a.toast(a.t("Could not save", "Не удалось сохранить")); return; }
+        a.prefs.edit().remove("selected_equipment_id").remove("selected_equipment_name").apply();
+        a.workflow.markDone(name);
         a.event("Exercise saved");
         double top = Math.max(w, m);
         a.toast(record > 0 && top > record + .05 ? a.t("Saved. New top weight: ", "Сохранено. Новый рекорд: ") + weight(top) : a.t("Saved", "Сохранено"));
-        exercise(name, from);
+        if (name.equals(a.prefs.getString("exercise_active", ""))) { android.content.SharedPreferences.Editor edit=a.prefs.edit(); for (String key : new String[]{"sets","reps","work","max"}) edit.remove("draft:"+name+":"+key); edit.apply(); a.clearExercise(); a.session(); }
+        else exercise(name, from);
     }
     /** "Quadriceps, Glutes" in the app language. */
     private String muscleNames(String muscles) {
@@ -221,6 +464,7 @@ final class ExerciseScreens {
                 TrainingStats.Day best = TrainingStats.best(TrainingStats.days(a.entries, name, lb()));
                 if (best == null) continue;
                 card(ExerciseCatalog.display(name, a.ru) + "  ·  " + weight(best.top), when(best.date), () -> exercise(name, this::statistics));
+                LinearLayout cardBox=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);a.exerciseIcon((TextView)cardBox.getChildAt(0),name);
                 if (++shown == 6) break;
             }
         }
@@ -259,7 +503,9 @@ final class ExerciseScreens {
                 : type.equals("cardio") ? o.optString("duration") + a.t(" min", " мин") + (o.optString("calories").isEmpty() ? "" : " · " + o.optString("calories") + a.t(" kcal", " ккал"))
                 : o.optString("calories") + a.t(" kcal", " ккал");
             String title = type.equals("daily") ? a.t("Daily calories burned", "Сожжено калорий за день") : ExerciseCatalog.display(o.optString("name"), a.ru);
+            if (type.equals("strength") && !o.optString("equipment").isEmpty()) detail += " · " + o.optString("equipment");
             card(time + title + (o.optBoolean("sample") ? a.t("  (sample)", "  (тест)") : ""), detail, () -> a.recordMenu(o, index, () -> log(limit)));
+            if(type.equals("strength")){LinearLayout cardBox=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);a.exerciseIcon((TextView)cardBox.getChildAt(0),o.optString("name"));}
         }
         if (to > 0) a.secondary(a.t("Show older", "Показать более ранние"), () -> log(limit + 80));
         a.back();
@@ -297,7 +543,7 @@ final class ExerciseScreens {
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-            box.setBackground(a.shape(i == 0 ? Charts.GREEN : 0xffe6efea, 12));
+            box.setBackground(a.shape(i == 0 ? Charts.GREEN : 0xfff4ebcf, 12));
             TextView n = new TextView(a), l = new TextView(a);
             n.setText(items[i][0]); n.setTextSize(20); n.setTypeface(null, 1); n.setTextColor(i == 0 ? 0xffffffff : Charts.INK);
             l.setText(items[i][1]); l.setTextSize(13); l.setTextColor(i == 0 ? 0xffffffff : Charts.MUTED);
@@ -340,7 +586,7 @@ final class ExerciseScreens {
         TextView v = new TextView(a);
         v.setText(sign); v.setTextSize(24); v.setGravity(Gravity.CENTER); v.setTextColor(Charts.GREEN);
         v.setContentDescription(label + " " + sign);
-        v.setBackground(a.shape(0xffe6efea, 12));
+        v.setBackground(a.shape(0xfff4ebcf, 12));
         a.pressable(v);
         v.setOnClickListener(w -> f.run());
         return v;

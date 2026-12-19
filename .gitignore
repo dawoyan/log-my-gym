@@ -3,3 +3,4 @@
 local.properties
 *.apk
 .DS_Store
+*.hprof

@@ -68,13 +68,13 @@ class ExerciseAnimationView extends View {
             case ExerciseMotion.FLOOR: return Charts.PALE;
             case ExerciseMotion.GEAR: return 0xff8a948f;
             case ExerciseMotion.PLATE: return 0xff4d5753;
-            case ExerciseMotion.FAR: return 0xff9dbdb0;
+            case ExerciseMotion.FAR: return 0xffa9a9a9;
             case ExerciseMotion.OUTLINE: return 0xffffffff;
-            case ExerciseMotion.HOT: return 0xffe8601f;
-            case ExerciseMotion.HOT_FAR: return 0xfff2b796;
+            case ExerciseMotion.HOT: return 0xffc59400;
+            case ExerciseMotion.HOT_FAR: return 0xffedce68;
             case ExerciseMotion.CABLE: return 0xff6d7773;
-            case ExerciseMotion.BENCH: return 0xffd8e2dd;
-            default: return 0xff1d4a3d;
+            case ExerciseMotion.BENCH: return 0xffe5e0d3;
+            default: return 0xff1b1b1b;
         }
     }
 }

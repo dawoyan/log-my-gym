@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.dawoyan.trainme'
  compileSdk 36
- defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 7; versionName '0.5.0'
+ defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 34; versionName '1.12.0'
   // Adds made-up training once to an existing profile. Set to false before giving the app to other people.
   buildConfigField 'boolean', 'SAMPLE_DATA', 'true'
  }
@@ -13,6 +13,8 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ implementation 'androidx.core:core:1.15.0'
+ implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.0'
  implementation 'com.google.mlkit:barcode-scanning:17.3.0'
  implementation 'com.google.mlkit:image-labeling:17.0.9'
  implementation 'com.google.mlkit:text-recognition:16.0.1'

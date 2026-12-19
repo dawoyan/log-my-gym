@@ -11,7 +11,7 @@ import java.util.Locale;
 /** Chart drawing shared by the screens and the PNG export. s is pixels per dp. */
 final class Charts {
     private Charts() {}
-    static final int GREEN = 0xff176d54, ORANGE = 0xffd9541e, INK = 0xff172c27, MUTED = 0xff536860, GRID = 0xffdde6e1, PALE = 0xffa9cdbf;
+    static final int GREEN = 0xff171717, ORANGE = 0xffb38800, INK = 0xff151515, MUTED = 0xff555555, GRID = 0xffe8e4d6, PALE = 0xffffd21c;
 
     private static Paint text(float size, int color, Paint.Align align) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

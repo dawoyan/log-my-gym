@@ -14,6 +14,8 @@ class BodyView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Consumer<String> onPick;
     private String pressed;
+    private String highlights = null;
+    private String exact = null;
     private float scale = 1, left, top;
 
     BodyView(Context context, Consumer<String> onPick) {
@@ -21,10 +23,17 @@ class BodyView extends View {
         this.onPick = onPick;
     }
 
+    void highlight(String groups) { highlights = "," + groups + ","; exact=null; invalidate(); }
+    void highlightMuscles(String names) { exact = "," + names.replace(", ", ",") + ","; highlights=""; invalidate(); }
+    private static String detail(BodyShapes.Muscle[] side,int index) {
+        String[] front={"Shoulders","Chest","Biceps","Biceps","Abdominals","Abdominals","Quadriceps","Calves"};
+        String[] back={"Back","Back","Shoulders","Triceps","Triceps","Glutes","Hamstrings","Calves"};
+        return side==BodyShapes.FRONT?front[index]:back[index];
+    }
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int w = MeasureSpec.getSize(widthSpec);
         float density = getResources().getDisplayMetrics().density;
-        setMeasuredDimension(w, (int) Math.min(w * BodyShapes.HEIGHT / (BodyShapes.WIDTH * 2 + GAP), 420 * density));
+        setMeasuredDimension(w, resolveSize((int) Math.min(w * BodyShapes.HEIGHT / (BodyShapes.WIDTH * 2 + GAP), 420 * density), heightSpec));
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -42,18 +51,19 @@ class BodyView extends View {
         canvas.translate(x, top);
         canvas.scale(scale, scale);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xffcfdcd5);
+        paint.setColor(0xffd4d0c5);
         canvas.drawOval(41, 1, 59, 25, paint);
         canvas.drawPath(smooth(BodyShapes.outline()), paint);
-        for (BodyShapes.Muscle m : muscles) {
+        for (int i=0;i<muscles.length;i++) {
+            BodyShapes.Muscle m=muscles[i];
             for (float[] points : new float[][]{m.points, BodyShapes.mirror(m.points)}) {
                 Path path = smooth(points);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(m.group.equals(pressed) ? 0xffe4572e : 0xff2f8f70);
+                paint.setColor(highlights != null ? ((exact != null ? exact.contains(","+detail(muscles,i)+",") : highlights.contains("," + m.group + ",")) ? 0xffd19d00 : 0xffe9e5db) : (m.group.equals(pressed) ? 0xffd19d00 : 0xff202020));
                 canvas.drawPath(path, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(.8f);
-                paint.setColor(0xfff5f7f5);
+                paint.setColor(0xfffffdf6);
                 canvas.drawPath(path, paint);
             }
         }
