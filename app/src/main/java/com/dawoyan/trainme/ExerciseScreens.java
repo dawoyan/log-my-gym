@@ -47,6 +47,7 @@ final class ExerciseScreens {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, a.dp(14));
         a.root.addView(body, lp);
+        card(a.t("🏋 Full body", "🏋 Всё тело"), a.t("Exercises for every part of the body", "Упражнения на все части тела"), this::fullBody);
         for (ExerciseCatalog.Group g : ExerciseCatalog.GROUPS) {
             List<String> logged = TrainingStats.logged(a.entries, g.id);
             String last = "";
@@ -56,6 +57,46 @@ final class ExerciseScreens {
                 if (d.compareTo(last) > 0) last = d;
             }
             card(g.title(a.ru), last.isEmpty() ? a.t("Not trained yet", "Ещё не тренировали") : a.t("Last trained ", "Последняя тренировка ") + when(last), () -> group(g.id));
+        }
+        a.back();
+    }
+
+    // ---- Full body: every group on one page ----------------------------------------------------
+
+    void fullBody() {
+        a.page(a.t("Full body", "Всё тело"));
+        a.backTo = this::body;
+        boolean started = a.prefs.getLong("session_start", 0) > 0;
+        a.text(a.t("Every part of the body. Tap an exercise to do it now.", "Все части тела. Нажмите на упражнение, чтобы выполнить его."));
+        if (started) a.button(a.t("Plan: one exercise for each group  →", "План: по упражнению на каждую группу  →"), () -> {
+            org.json.JSONArray plan = a.workflow.plan();
+            for (ExerciseCatalog.Group g : ExerciseCatalog.GROUPS) {
+                boolean has = false;
+                for (int i = 0; i < plan.length(); i++) { JSONObject x = plan.optJSONObject(i); if (x != null && g.id.equals(x.optString("group"))) has = true; }
+                if (has) continue;
+                List<String> names = namesForGroup(g.id);
+                sortByRating(names);
+                if (names.isEmpty()) continue;
+                try { plan.put(new JSONObject().put("name", names.get(0)).put("group", g.id).put("done", false)); } catch (Exception ignored) {}
+            }
+            a.workflow.savePlan(plan);
+            a.toast(a.t("Full body plan added to this training", "План на всё тело добавлен в тренировку"));
+            a.session();
+        });
+        for (ExerciseCatalog.Group g : ExerciseCatalog.GROUPS) {
+            android.widget.TextView head = a.text(g.title(a.ru));
+            head.setTypeface(null, android.graphics.Typeface.BOLD);
+            head.setTextSize(20);
+            List<String> names = namesForGroup(g.id);
+            sortByRating(names);
+            int shown = 0;
+            for (String name : names) {
+                if (shown++ == 4) break;
+                List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
+                String detail = days.isEmpty() ? a.t("Not logged yet", "Записей пока нет") : when(days.get(days.size() - 1).date);
+                exerciseCard(name, detail, () -> { if (a.prefs.getString("exercise_active", "").isEmpty()) a.prefs.edit().remove("selected_equipment_id").remove("selected_equipment_name").apply(); chooseExercise(name, g.id); });
+            }
+            if (names.size() > 4) a.secondary(a.t("All ", "Все: ") + g.title(a.ru) + " (" + names.size() + ")", () -> group(g.id));
         }
         a.back();
     }

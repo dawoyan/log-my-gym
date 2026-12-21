@@ -72,11 +72,30 @@ final class TrainingBuilder {
                 .setNegativeButton(a.t("Cancel", "Отмена"), null).show();
             return;
         }
-        if (presetClient != null && !presetClient.isEmpty() && a.person(presetClient) != null) { client = presetClient; source(); return; }
+        // No trainings in the past: a past day can't be chosen; today starts from the next hour.
+        if (calendar.dayStart(calendar.selected) < calendar.dayStart(java.util.Calendar.getInstance())) {
+            a.toast(a.t("A training can't be added in the past", "Нельзя добавить тренировку в прошлом"));
+            return;
+        }
+        // A client who already trains that day isn't offered again.
+        java.util.HashSet<String> busy = calendar.busyClients(calendar.selected.getTimeInMillis(), null);
+        if (presetClient != null && !presetClient.isEmpty() && a.person(presetClient) != null) {
+            if (busy.contains(presetClient) && fromClient) {
+                // From the client's page the day is picked in the form; it is checked on save.
+            } else if (busy.contains(presetClient)) {
+                a.toast(calendar.clientName(presetClient) + a.t(" already has a training on this day", " уже есть тренировка в этот день"));
+                return;
+            }
+            client = presetClient; source(); return;
+        }
         ArrayList<String> ids = new ArrayList<>(), names = new ArrayList<>();
         for (int i = 0; i < roster.length(); i++) {
             JSONObject p = roster.optJSONObject(i);
-            if (p != null) { ids.add(p.optString("id")); names.add(p.optString("name")); }
+            if (p != null && !busy.contains(p.optString("id"))) { ids.add(p.optString("id")); names.add(p.optString("name")); }
+        }
+        if (ids.isEmpty()) {
+            new AlertDialog.Builder(a).setMessage(a.t("Every client already has a training on this day.", "У всех клиентов уже есть тренировка в этот день.")).setPositiveButton(android.R.string.ok, null).show();
+            return;
         }
         new AlertDialog.Builder(a).setTitle(a.t("1 · Choose the client", "1 · Выберите клиента"))
             .setItems(names.toArray(new String[0]), (d, i) -> { client = ids.get(i); source(); })
@@ -100,7 +119,7 @@ final class TrainingBuilder {
             JSONArray plan = t.optJSONArray("plan");
             int n = plan == null ? 0 : plan.length();
             String label = "📋 " + t.optString("name") + "\n" + typeLabel(a, t.optString("type")) + " · " + n + a.t(" exercises", " упр.") + " · " + t.optInt("duration", 60) + a.t(" min", " мин");
-            a.secondary(label, () -> calendar.edit(null, fromClient, client, plan == null ? new JSONArray() : plan, t.optString("type"), t.optInt("duration", 60)));
+            a.secondary(label, () -> { calendar.templateName = t.optString("name"); calendar.edit(null, fromClient, client, plan == null ? new JSONArray() : plan, t.optString("type"), t.optInt("duration", 60)); });
         }
         if (all.length() > 0) a.secondary(a.t("Manage templates", "Управление шаблонами"), () -> manage(this::source));
         a.back();
@@ -247,7 +266,7 @@ final class TrainingBuilder {
     }
 
     /** "Save as template" from the form. */
-    void askSaveTemplate(String type, JSONArray plan, int duration) {
+    void askSaveTemplate(String type, JSONArray plan, int duration, Done<String> saved) {
         if (plan.length() == 0) { a.toast(a.t("Add exercises first", "Сначала добавьте упражнения")); return; }
         EditText input = new EditText(a);
         input.setHint(a.t("e.g. Full body A", "напр. Всё тело А"));
@@ -258,7 +277,7 @@ final class TrainingBuilder {
             .setPositiveButton(a.t("Save", "Сохранить"), (d, w) -> {
                 String name = input.getText().toString().trim();
                 if (name.isEmpty()) { a.toast(a.t("Enter a name", "Введите название")); return; }
-                try { saveTemplate(a, name, type, plan, duration); a.toast(a.t("Template saved: ", "Шаблон сохранён: ") + name); }
+                try { saveTemplate(a, name, type, plan, duration); a.toast(a.t("Template saved: ", "Шаблон сохранён: ") + name); if (saved != null) saved.accept(name); }
                 catch (Exception e) { a.toast(a.t("Could not save template", "Не удалось сохранить шаблон")); }
             })
             .setNegativeButton(a.t("Cancel", "Отмена"), null).show();
