@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -333,74 +334,141 @@ final class ExerciseScreens {
     // ---- One exercise --------------------------------------------------------------------------
 
     void exercise(String name, Runnable from) {
+        boolean active = name.equals(a.prefs.getString("exercise_active", "")) && a.prefs.getLong("session_start", 0) > 0;
+        if (active) { activeExercise(name, from); return; }
         a.page(ExerciseCatalog.display(name, a.ru));
         a.backTo = from;
         int currentRating = rating(name);
         a.text(a.t("Your rating: ", "Ваша оценка: ") + (currentRating > 0 ? a.t("Liked", "Нравится") : currentRating < 0 ? a.t("Disliked", "Не нравится") : a.t("Not rated", "Нет оценки")));
-        LinearLayout ratingButtons = new LinearLayout(a);
-        for (int value : new int[]{1, -1}) {
-            TextView icon = new TextView(a); icon.setText(value > 0 ? "👍" : "👎"); icon.setTextSize(24); icon.setGravity(Gravity.CENTER);
-            icon.setContentDescription(value > 0 ? a.t("Like exercise", "Нравится упражнение") : a.t("Dislike exercise", "Не нравится упражнение"));
-            icon.setSelected(currentRating == value); icon.setBackground(a.shape(currentRating == value ? 0xffffd21c : 0xfff4ebcf, 12));
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(a.dp(56), a.dp(52)); size.setMargins(0, 0, a.dp(10), 0); ratingButtons.addView(icon, size);
-            icon.setOnClickListener(v -> { setRating(name, value); exercise(name, from); });
-        }
-        a.root.addView(ratingButtons);
-        boolean active = name.equals(a.prefs.getString("exercise_active", "")) && a.prefs.getLong("session_start", 0) > 0;
-        if (active) {
-            TextView timer = a.text(a.formatMillis(a.exerciseMillis())); timer.setTextSize(36); timer.setTypeface(null, 1); timer.setTextColor(Charts.GREEN);
-            boolean running = a.prefs.getLong("exercise_running_since", 0) > 0;
-            a.text(running ? a.t("Exercise timer is running", "Таймер упражнения идёт") : a.t("Exercise timer is paused", "Таймер упражнения на паузе"));
-            a.timerTick = new Runnable() { public void run() { timer.setText(a.formatMillis(a.exerciseMillis())); a.timerHandler.postDelayed(this, 1000); } };
-            a.timerHandler.postDelayed(a.timerTick, 1000);
-            a.button(running ? a.t("Pause timer", "Пауза") : a.t("Resume timer", "Продолжить таймер"), () -> { if (running) a.pauseExercise(); else a.resumeExercise(); exercise(name, from); });
-        }
+        a.root.addView(ratingRow(name, from, 56, 52, 24));
         JSONObject customItem = a.customEditor.find(name);
         List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
         TrainingStats.Day last = days.isEmpty() ? null : days.get(days.size() - 1), best = TrainingStats.best(days);
-
-        ExerciseMotion motion = ExerciseMotion.of(name);
-        if (motion != null) {
-            ExerciseAnimationView demo = new ExerciseAnimationView(a, motion);
-            demo.setBackground(a.shape(0xffffffff, 12));
-            demo.setContentDescription(a.t("Animation showing how to do ", "Анимация: как выполнять упражнение ") + ExerciseCatalog.display(name, a.ru)
-                + a.t(". Tap to pause.", ". Нажмите, чтобы приостановить."));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(200));
-            lp.setMargins(0, a.dp(4), 0, a.dp(4));
-            a.root.addView(demo, lp);
-            ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
-            TextView works = new TextView(a);
-            works.setText(a.t("● Works: ", "● Работают: ") + muscleNames(customItem != null ? customItem.optString("muscles", known.muscles) : known.muscles));
-            works.setTextSize(15); works.setTextColor(0xff735400); works.setTypeface(null, 1);
-            works.setPadding(a.dp(4), a.dp(2), 0, 0);
-            a.root.addView(works);
-        }
-
+        demo(name, customItem);
         heading(a.t("Last training", "Последняя тренировка"));
         if (last == null) a.text(a.t("Nothing logged yet. Your first entry will appear here.", "Записей пока нет. Здесь появится первая запись."));
-        else {
-            StringBuilder lines = new StringBuilder();
-            for (JSONObject o : last.records) lines.append(lines.length() > 0 ? "\n" : "").append(sets(o));
-            card(when(last.date), lines.toString(), null);
-            heading(a.t("Summary", "Итоги"));
-            tiles(new String[][]{
-                {best == null ? "—" : weight(best.top), a.t("Top weight", "Лучший вес") + (best == null ? "" : "\n" + Charts.shortDate(TrainingStats.parse(best.date), a.ru))},
-                {weight(last.working), a.t("Working weight", "Рабочий вес")},
-                {String.valueOf(days.size()), a.t("Trainings", "Тренировок")}});
-        }
-
+        else { lastCard(last); summary(days, last, best); }
         heading(a.t("New entry", "Новая запись"));
-        JSONObject previous = last == null ? null : last.records.get(last.records.size() - 1);
-        double step = lb() ? 5 : 2.5;
-        EditText sets = stepper(a.t("Sets", "Подходы"), previous == null ? "3" : previous.optString("sets"), "", 1, null);
-        EditText reps = stepper(a.t("Repeats per set", "Повторы в подходе"), previous == null ? "10" : previous.optString("reps"), "", 1, null);
-        EditText work = stepper(a.t("Working weight, ", "Рабочий вес, ") + unit(), previous == null || last.working <= 0 ? "" : TrainingStats.format(TrainingStats.working(previous, lb())), "0", step, null);
-        EditText max = stepper(a.t("Maximum weight, ", "Максимальный вес, ") + unit(), "", a.t("optional", "необяз."), step, work);
-        if (active) { draft(name, "sets", sets); draft(name, "reps", reps); draft(name, "work", work); draft(name, "max", max); }
+        EditText[] f = entryFields(name, last, false);
         a.text(a.t("The working weight is filled in next time. Add a maximum only if you lifted heavier today.",
             "Рабочий вес подставится в следующий раз. Максимум укажите, только если сегодня поднимали больше."));
-        a.button(a.t("Save exercise", "Сохранить упражнение"), () -> save(name, from, best == null ? 0 : best.top, sets, reps, work, max));
+        a.button(a.t("Save exercise", "Сохранить упражнение"), () -> save(name, from, best == null ? 0 : best.top, f[0], f[1], f[2], f[3]));
+        history(days, best);
+        a.back();
+    }
 
+    /** During a workout: client, exercise, timer, last result, the entry and Done fit on one screen; the rest is below. */
+    private void activeExercise(String name, Runnable from) {
+        a.page("");
+        a.backTo = from;
+        JSONObject customItem = a.customEditor.find(name);
+        List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
+        TrainingStats.Day last = days.isEmpty() ? null : days.get(days.size() - 1), best = TrainingStats.best(days);
+        if (a.trainerUi && !a.traineeId.isEmpty()) {
+            TextView who = new TextView(a); who.setText("👤 " + a.traineeName(a.traineeId)); who.setTextSize(20); who.setTypeface(null, 1); who.setTextColor(Charts.INK);
+            a.root.addView(who);
+        }
+        LinearLayout top = new LinearLayout(a); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(0, a.dp(8), 0, a.dp(4));
+        TextView title = new TextView(a); title.setText(ExerciseCatalog.display(name, a.ru)); a.exerciseIcon(title, name);
+        title.setTextSize(20); title.setTypeface(null, 1); title.setTextColor(0xff151515); title.setMaxLines(2);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(ratingRow(name, from, 42, 40, 18));
+        a.root.addView(top);
+
+        LinearLayout clock = new LinearLayout(a); clock.setGravity(Gravity.CENTER_VERTICAL);
+        TextView timer = new TextView(a); timer.setText(a.formatMillis(a.exerciseMillis())); timer.setTextSize(30); timer.setTypeface(null, 1); timer.setTextColor(Charts.GREEN);
+        clock.addView(timer, new LinearLayout.LayoutParams(0, -2, 1));
+        boolean running = a.prefs.getLong("exercise_running_since", 0) > 0;
+        TextView pause = new TextView(a); pause.setText(running ? a.t("⏸ Pause", "⏸ Пауза") : a.t("▶ Resume", "▶ Дальше"));
+        pause.setTextSize(16); pause.setTypeface(null, 1); pause.setTextColor(0xff111111); pause.setGravity(Gravity.CENTER); pause.setPadding(a.dp(14), 0, a.dp(14), 0);
+        pause.setBackground(a.shape(0xffffd21c, 12)); a.pressable(pause);
+        pause.setOnClickListener(v -> { if (running) a.pauseExercise(); else a.resumeExercise(); exercise(name, from); });
+        clock.addView(pause, new LinearLayout.LayoutParams(-2, a.dp(44)));
+        a.root.addView(clock);
+        a.timerTick = new Runnable() { public void run() { timer.setText(a.formatMillis(a.exerciseMillis())); a.timerHandler.postDelayed(this, 1000); } };
+        a.timerHandler.postDelayed(a.timerTick, 1000);
+
+        TextView previous = new TextView(a); previous.setTextSize(15); previous.setTextColor(Charts.MUTED); previous.setPadding(0, a.dp(4), 0, a.dp(4));
+        if (last == null) previous.setText(a.t("Last: first time", "Прошлый раз: впервые"));
+        else {
+            JSONObject o = last.records.get(last.records.size() - 1);
+            previous.setText(a.t("Last", "Прошлый раз") + " (" + Charts.shortDate(TrainingStats.parse(last.date), a.ru) + "): " + sets(o)
+                + (best != null && best.top > TrainingStats.top(o, lb()) ? "  ·  " + a.t("top ", "рекорд ") + weight(best.top) : ""));
+        }
+        a.root.addView(previous);
+
+        EditText[] f = entryFields(name, last, true);
+        Button done = new Button(a); done.setText(a.t("✓ Done", "✓ Готово")); done.setAllCaps(false); done.setTextSize(18); done.setTypeface(null, 1);
+        done.setTextColor(0xffffffff); done.setBackground(a.shape(Charts.GREEN, 14)); a.pressable(done);
+        done.setOnClickListener(v -> save(name, from, best == null ? 0 : best.top, f[0], f[1], f[2], f[3]));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(54)); lp.setMargins(0, a.dp(8), 0, a.dp(4));
+        a.root.addView(done, lp);
+
+        demo(name, customItem);
+        if (last != null) { heading(a.t("Last training", "Последняя тренировка")); lastCard(last); summary(days, last, best); }
+        history(days, best);
+        a.back();
+    }
+
+    private LinearLayout ratingRow(String name, Runnable from, int w, int h, int size) {
+        int currentRating = rating(name);
+        LinearLayout ratingButtons = new LinearLayout(a);
+        for (int value : new int[]{1, -1}) {
+            TextView icon = new TextView(a); icon.setText(value > 0 ? "👍" : "👎"); icon.setTextSize(size); icon.setGravity(Gravity.CENTER);
+            icon.setContentDescription(value > 0 ? a.t("Like exercise", "Нравится упражнение") : a.t("Dislike exercise", "Не нравится упражнение"));
+            icon.setSelected(currentRating == value); icon.setBackground(a.shape(currentRating == value ? 0xffffd21c : 0xfff4ebcf, 12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(w), a.dp(h)); lp.setMargins(value > 0 ? 0 : a.dp(6), 0, w < 50 ? 0 : a.dp(10), 0); ratingButtons.addView(icon, lp);
+            icon.setOnClickListener(v -> { setRating(name, value); exercise(name, from); });
+        }
+        return ratingButtons;
+    }
+
+    private void demo(String name, JSONObject customItem) {
+        ExerciseMotion motion = ExerciseMotion.of(name);
+        if (motion == null) return;
+        ExerciseAnimationView demo = new ExerciseAnimationView(a, motion);
+        demo.setBackground(a.shape(0xffffffff, 12));
+        demo.setContentDescription(a.t("Animation showing how to do ", "Анимация: как выполнять упражнение ") + ExerciseCatalog.display(name, a.ru)
+            + a.t(". Tap to pause.", ". Нажмите, чтобы приостановить."));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(200));
+        lp.setMargins(0, a.dp(4), 0, a.dp(4));
+        a.root.addView(demo, lp);
+        ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
+        TextView works = new TextView(a);
+        works.setText(a.t("● Works: ", "● Работают: ") + muscleNames(customItem != null ? customItem.optString("muscles", known.muscles) : known.muscles));
+        works.setTextSize(15); works.setTextColor(0xff735400); works.setTypeface(null, 1);
+        works.setPadding(a.dp(4), a.dp(2), 0, 0);
+        a.root.addView(works);
+    }
+
+    private void lastCard(TrainingStats.Day last) {
+        StringBuilder lines = new StringBuilder();
+        for (JSONObject o : last.records) lines.append(lines.length() > 0 ? "\n" : "").append(sets(o));
+        card(when(last.date), lines.toString(), null);
+    }
+
+    private void summary(List<TrainingStats.Day> days, TrainingStats.Day last, TrainingStats.Day best) {
+        heading(a.t("Summary", "Итоги"));
+        tiles(new String[][]{
+            {best == null ? "—" : weight(best.top), a.t("Top weight", "Лучший вес") + (best == null ? "" : "\n" + Charts.shortDate(TrainingStats.parse(best.date), a.ru))},
+            {weight(last.working), a.t("Working weight", "Рабочий вес")},
+            {String.valueOf(days.size()), a.t("Trainings", "Тренировок")}});
+    }
+
+    private EditText[] entryFields(String name, TrainingStats.Day last, boolean compact) {
+        JSONObject previous = last == null ? null : last.records.get(last.records.size() - 1);
+        double step = lb() ? 5 : 2.5;
+        stepperCompact = compact;
+        EditText sets = stepper(a.t("Sets", "Подходы"), previous == null ? "3" : previous.optString("sets"), "", 1, null);
+        EditText reps = stepper(compact ? a.t("Repeats", "Повторы") : a.t("Repeats per set", "Повторы в подходе"), previous == null ? "10" : previous.optString("reps"), "", 1, null);
+        EditText work = stepper((compact ? a.t("Weight, ", "Вес, ") : a.t("Working weight, ", "Рабочий вес, ")) + unit(), previous == null || last.working <= 0 ? "" : TrainingStats.format(TrainingStats.working(previous, lb())), "0", step, null);
+        EditText max = stepper((compact ? a.t("Max, ", "Макс., ") : a.t("Maximum weight, ", "Максимальный вес, ")) + unit(), "", a.t("optional", "необяз."), step, work);
+        stepperCompact = false;
+        if (compact) { draft(name, "sets", sets); draft(name, "reps", reps); draft(name, "work", work); draft(name, "max", max); }
+        return new EditText[]{sets, reps, work, max};
+    }
+
+    private void history(List<TrainingStats.Day> days, TrainingStats.Day best) {
         if (best != null) {
             heading(a.t("Progress", "Прогресс"));
             chart(240, (c, v) -> Charts.progress(c, v.getWidth(), v.getHeight(), a.dp(100) / 100f, "", days, unit(), a.ru),
@@ -414,7 +482,6 @@ final class ExerciseScreens {
                 card(when(days.get(i).date), lines.toString(), null);
             }
         }
-        a.back();
     }
 
     private void draft(String name, String key, EditText input) {
@@ -597,7 +664,9 @@ final class ExerciseScreens {
     }
 
     /** Label, minus, number, plus. An empty field starts counting from the value of base, if given. */
+    private boolean stepperCompact;
     private EditText stepper(String label, String value, String hint, double step, EditText base) {
+        int size = stepperCompact ? 44 : 48;
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(a);
@@ -609,13 +678,13 @@ final class ExerciseScreens {
         e.setHint(hint); e.setText(value); e.setSelectAllOnFocus(true);
         e.setContentDescription(label);
         e.setBackground(a.shape(0xffffffff, 12));
-        row.addView(round("−", label, () -> change(e, -step, base)), new LinearLayout.LayoutParams(a.dp(48), a.dp(48)));
-        LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(a.dp(82), a.dp(48));
+        row.addView(round("−", label, () -> change(e, -step, base)), new LinearLayout.LayoutParams(a.dp(size), a.dp(size)));
+        LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(a.dp(82), a.dp(size));
         middle.setMargins(a.dp(6), 0, a.dp(6), 0);
         row.addView(e, middle);
-        row.addView(round("+", label, () -> change(e, step, base)), new LinearLayout.LayoutParams(a.dp(48), a.dp(48)));
+        row.addView(round("+", label, () -> change(e, step, base)), new LinearLayout.LayoutParams(a.dp(size), a.dp(size)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, a.dp(5), 0, a.dp(5));
+        lp.setMargins(0, a.dp(stepperCompact ? 3 : 5), 0, a.dp(stepperCompact ? 3 : 5));
         a.root.addView(row, lp);
         return e;
     }
