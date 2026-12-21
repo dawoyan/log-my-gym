@@ -59,6 +59,73 @@ final class TrainingBuilder {
         return FULL_BODY.equals(type) ? a.t("Full body", "Всё тело") : MUSCLE_GROUP.equals(type) ? a.t("Muscle group", "Группа мышц") : "";
     }
 
+    /** Full body when the plan has exercises of every muscle group, else muscle group. */
+    static String typeFor(JSONArray plan) {
+        java.util.HashSet<String> have = new java.util.HashSet<>();
+        for (int i = 0; i < plan.length(); i++) { JSONObject x = plan.optJSONObject(i); if (x != null) have.add(x.optString("group")); }
+        return have.containsAll(allGroupIds()) ? FULL_BODY : MUSCLE_GROUP;
+    }
+
+    /** "Legs, Shoulders": the plan's muscle groups in catalogue order. */
+    static String groupsLabel(MainActivity a, JSONArray plan) {
+        java.util.HashSet<String> have = new java.util.HashSet<>();
+        for (int i = 0; i < plan.length(); i++) { JSONObject x = plan.optJSONObject(i); if (x != null) have.add(x.optString("group")); }
+        ArrayList<String> names = new ArrayList<>();
+        for (ExerciseCatalog.Group g : ExerciseCatalog.GROUPS) if (have.contains(g.id)) names.add(g.title(a.ru));
+        return android.text.TextUtils.join(", ", names);
+    }
+
+    /** What the plan is: "Full body" or its groups ("Legs, Shoulders"). */
+    static String planLabel(MainActivity a, JSONArray plan) {
+        if (plan.length() == 0) return "";
+        return FULL_BODY.equals(typeFor(plan)) ? a.t("Full body", "Всё тело") : groupsLabel(a, plan);
+    }
+
+    /** The group's main exercise: best rated, else first in the catalogue; one that loads the client's problems only if nothing else. */
+    ExerciseCatalog.Exercise mainExercise(String group, String clientId) {
+        List<ExerciseCatalog.Exercise> list = choices(group);
+        if (list.isEmpty()) return null;
+        JSONObject person = a.person(clientId);
+        ExerciseCatalog.Exercise best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (ExerciseCatalog.Exercise e : list) {
+            int score = a.screens.rating(e.en) - (Problems.risk(person, e.en, a.ru).isEmpty() ? 0 : 100);
+            if (score > bestScore) { best = e; bestScore = score; }
+        }
+        return best;
+    }
+
+    /** Adds the main exercise of every group the plan has none of. */
+    void addMissingMain(JSONArray plan, String clientId) {
+        java.util.HashSet<String> have = new java.util.HashSet<>();
+        for (int i = 0; i < plan.length(); i++) { JSONObject x = plan.optJSONObject(i); if (x != null) have.add(x.optString("group")); }
+        for (String g : allGroupIds()) {
+            if (have.contains(g)) continue;
+            ExerciseCatalog.Exercise e = mainExercise(g, clientId);
+            if (e != null) try { plan.put(new JSONObject().put("name", e.en).put("group", g).put("done", false)); } catch (Exception ignored) {}
+        }
+    }
+
+    /** A line warning about the client's known problems, or null. */
+    static TextView problemsNote(MainActivity a, android.view.ViewGroup into, String clientId) {
+        String text = Problems.text(a.person(clientId), a.ru);
+        if (text.isEmpty()) return null;
+        TextView v = new TextView(a);
+        v.setText(a.t("⚠ Known problems: ", "⚠ Известные проблемы: ") + text + a.t("\nExercises marked ⚠ load them.", "\nУпражнения с ⚠ их нагружают."));
+        v.setTextSize(14);
+        v.setTextColor(0xff8a1c1c);
+        v.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
+        v.setBackground(a.shape(0xffffe4e0, 10));
+        into.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        return v;
+    }
+
+    /** Checkbox text with ⚠ and the problem when the exercise loads one of the client's problems. */
+    static String boxText(MainActivity a, String exercise, String clientId) {
+        String risk = Problems.risk(a.person(clientId), exercise, a.ru);
+        return ExerciseCatalog.display(exercise, a.ru) + (risk.isEmpty() ? "" : "  ⚠ " + risk);
+    }
+
     Runnable exit() { return fromClient ? a::session : calendar::day; }
 
     // ---- step 1: client ----
@@ -159,8 +226,9 @@ final class TrainingBuilder {
     void type() {
         new AlertDialog.Builder(a).setTitle(a.t("3 · Training type", "3 · Тип тренировки"))
             .setItems(new String[]{a.t("🏋 Full body", "🏋 Всё тело"), a.t("💪 Muscle group", "💪 Группа мышц")}, (d, which) -> {
-                if (which == 0) exercises(FULL_BODY, allGroupIds(), new JSONArray(), this::source, plan -> calendar.edit(null, fromClient, client, plan, FULL_BODY, 60));
-                else chooseGroups(groups -> exercises(MUSCLE_GROUP, groups, new JSONArray(), this::source, plan -> calendar.edit(null, fromClient, client, plan, MUSCLE_GROUP, 60)));
+                // The type follows the ticks: Full body with only legs and shoulders ticked becomes "Legs, Shoulders".
+                if (which == 0) exercises(FULL_BODY, allGroupIds(), new JSONArray(), this::source, plan -> calendar.edit(null, fromClient, client, plan, typeFor(plan), 60));
+                else chooseGroups(groups -> exercises(MUSCLE_GROUP, groups, new JSONArray(), this::source, plan -> calendar.edit(null, fromClient, client, plan, typeFor(plan), 60)));
             })
             .setNegativeButton(a.t("Cancel", "Отмена"), null).show();
     }
@@ -212,6 +280,7 @@ final class TrainingBuilder {
         a.text(FULL_BODY.equals(type)
             ? a.t("4 · Tick the exercises — one or more for each part of the body", "4 · Отметьте упражнения — по одному или больше на каждую часть тела")
             : a.t("4 · Tick the exercises", "4 · Отметьте упражнения"));
+        problemsNote(a, a.root, client);
         ArrayList<CheckBox> boxes = new ArrayList<>();
         ArrayList<ExerciseCatalog.Exercise> items = new ArrayList<>();
         boolean defaults = FULL_BODY.equals(type) && current.length() == 0;
@@ -219,10 +288,11 @@ final class TrainingBuilder {
             TextView head = a.text(ExerciseCatalog.group(g).title(a.ru));
             head.setTypeface(null, android.graphics.Typeface.BOLD);
             List<ExerciseCatalog.Exercise> list = choices(g);
+            ExerciseCatalog.Exercise main = defaults ? mainExercise(g, client) : null;
             for (int j = 0; j < list.size(); j++) {
                 ExerciseCatalog.Exercise e = list.get(j);
                 CheckBox box = new CheckBox(a);
-                box.setText(ExerciseCatalog.display(e.en, a.ru));
+                box.setText(boxText(a, e.en, client));
                 box.setTextSize(16);
                 box.setTextColor(0xff171717);
                 box.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
@@ -230,7 +300,7 @@ final class TrainingBuilder {
                 a.exerciseIcon(box, e.en);
                 boolean was = false;
                 for (int k = 0; k < current.length(); k++) if (current.optJSONObject(k) != null && e.en.equals(current.optJSONObject(k).optString("name"))) was = true;
-                box.setChecked(was || (defaults && j == 0));
+                box.setChecked(was || (main != null && main.en.equals(e.en)));
                 a.root.addView(box, new LinearLayout.LayoutParams(-1, -2));
                 boxes.add(box);
                 items.add(e);
