@@ -44,4 +44,32 @@ final class CalendarRules {
         }
         return null;
     }
+
+    /**
+     * Periodic trainings: start times on the ticked [days] (index = Calendar.DAY_OF_WEEK - 1),
+     * every [everyWeeks] weeks counted from the week of [start], at [start]'s time of day,
+     * from [start]'s day on, at most [count] of them. Empty when no day is ticked.
+     */
+    static java.util.ArrayList<Long> occurrences(long start, boolean[] days, int everyWeeks, int count) {
+        java.util.ArrayList<Long> out = new java.util.ArrayList<>();
+        boolean any = false;
+        for (boolean d : days) any |= d;
+        if (!any || count < 1) return out;
+        int step = Math.max(1, everyWeeks);
+        Calendar first = Calendar.getInstance();
+        first.setTimeInMillis(start);
+        Calendar weekStart = (Calendar) first.clone();
+        weekStart.setTimeInMillis(dayStart(start));
+        while (weekStart.get(Calendar.DAY_OF_WEEK) != weekStart.getFirstDayOfWeek()) weekStart.add(Calendar.DAY_OF_MONTH, -1);
+        Calendar day = (Calendar) first.clone();
+        for (int i = 0; i < 7 * step * (count + 1) && out.size() < count; i++) {
+            Calendar ws = (Calendar) day.clone();
+            ws.setTimeInMillis(dayStart(day.getTimeInMillis()));
+            while (ws.get(Calendar.DAY_OF_WEEK) != ws.getFirstDayOfWeek()) ws.add(Calendar.DAY_OF_MONTH, -1);
+            long weeks = Math.round((ws.getTimeInMillis() - weekStart.getTimeInMillis()) / (7 * 86400000.0));
+            if (days[day.get(Calendar.DAY_OF_WEEK) - 1] && weeks % step == 0) out.add(day.getTimeInMillis());
+            day.add(Calendar.DAY_OF_MONTH, 1);
+        }
+        return out;
+    }
 }
