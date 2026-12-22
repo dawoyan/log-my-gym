@@ -105,19 +105,47 @@ final class ExerciseCatalog {
         return GROUPS[0];
     }
 
+    /** The trainer's own names: lower-case exercise id → shown name, and back. Records keep the id. */
+    static final java.util.HashMap<String, String> ALIAS = new java.util.HashMap<>(), ID_OF_ALIAS = new java.util.HashMap<>();
+
+    /** Loads display names from the trainer's exercise entries ({"name": id, "display": shown}). */
+    static void loadAliases(org.json.JSONArray custom) {
+        ALIAS.clear(); ID_OF_ALIAS.clear();
+        for (int i = 0; i < custom.length(); i++) {
+            org.json.JSONObject o = custom.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("name").trim(), shown = o.optString("display").trim();
+            if (id.isEmpty() || shown.isEmpty()) continue;
+            ALIAS.put(id.toLowerCase(Locale.ROOT), shown);
+            ID_OF_ALIAS.put(shown.toLowerCase(Locale.ROOT), id);
+        }
+    }
+
     static Exercise find(String name) {
         String n = name.trim();
         for (Exercise e : EXERCISES) if (e.en.equalsIgnoreCase(n) || e.ru.equalsIgnoreCase(n)) return e;
+        String id = ID_OF_ALIAS.get(n.toLowerCase(Locale.ROOT));
+        if (id != null) for (Exercise e : EXERCISES) if (e.en.equalsIgnoreCase(id)) return e;
         return null;
+    }
+
+    /** Name without the trainer's renaming. */
+    static String baseName(String name, boolean russian) {
+        Exercise e = find(name);
+        return e == null ? name.trim() : russian ? e.ru : e.en;
     }
 
     /** The name under which records are stored, so one exercise keeps one history in both languages. */
     static String canonical(String name) {
         Exercise e = find(name);
-        return e == null ? name.trim() : e.en;
+        if (e != null) return e.en;
+        String id = ID_OF_ALIAS.get(name.trim().toLowerCase(Locale.ROOT));
+        return id != null ? id : name.trim();
     }
 
     static String display(String name, boolean russian) {
+        String shown = ALIAS.get(canonical(name).toLowerCase(Locale.ROOT));
+        if (shown != null) return shown;
         Exercise e = find(name);
         return e == null ? name.trim() : russian ? e.ru : e.en;
     }

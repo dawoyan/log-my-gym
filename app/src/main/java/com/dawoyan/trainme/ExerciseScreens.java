@@ -318,7 +318,11 @@ final class ExerciseScreens {
             demoSize.setMargins(a.dp(4), 0, 0, 0);
             row.addView(demonstration, demoSize);
         }
-        if (custom != null) {
+        android.graphics.Bitmap picture = a.exercisePicture(name, a.dp(76));
+        if (picture != null) {
+            android.widget.ImageView pic = new android.widget.ImageView(a); pic.setImageBitmap(picture); pic.setContentDescription(a.t("Exercise picture", "Картинка упражнения"));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(a.dp(76), a.dp(76)); size.setMargins(a.dp(4),0,0,0); row.addView(pic,size);
+        } else if (custom != null) {
             EquipmentIcon icon = new EquipmentIcon(a, custom.optString("icon", "machine"));
             icon.setBackground(a.shape(0xfffff6d7, 10)); icon.setContentDescription(a.t("Equipment icon", "Значок оборудования"));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(a.dp(76), a.dp(90)); size.setMargins(a.dp(4),0,0,0); row.addView(icon,size);
