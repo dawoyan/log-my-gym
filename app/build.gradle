@@ -2,20 +2,25 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.dawoyan.trainme'
  compileSdk 36
- defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 41; versionName '1.18.0'
+ defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 42; versionName '1.18.1'
   // Adds made-up training once to an existing profile. Set to false before giving the app to other people.
   buildConfigField 'boolean', 'SAMPLE_DATA', 'true'
  }
  buildFeatures { buildConfig true }
  // Personal release build, signed with this computer's debug key. Google Play needs its own upload key.
  // 64-bit ARM only: covers current phones and keeps the APK under GitHub's 100 MB file limit.
- buildTypes { release { signingConfig signingConfigs.debug; ndk { abiFilters 'arm64-v8a' } } }
+ buildTypes { release { signingConfig signingConfigs.debug; ndk { abiFilters 'arm64-v8a' }
+  // Smaller APK: unused code and resources removed (rules in proguard-rules.pro).
+  minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' } }
+ // Native libraries stored compressed in the APK (smaller download; unpacked on install).
+ packaging { jniLibs { useLegacyPackaging true } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
  implementation 'androidx.core:core:1.15.0'
  implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.0'
- implementation 'com.google.mlkit:barcode-scanning:17.3.0'
- implementation 'com.google.mlkit:image-labeling:17.0.9'
- implementation 'com.google.mlkit:text-recognition:16.0.1'
+ // ML Kit through Google Play services: the models are downloaded by the phone, not carried in the APK.
+ implementation 'com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1'
+ implementation 'com.google.android.gms:play-services-mlkit-image-labeling:16.0.8'
+ implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
 }
