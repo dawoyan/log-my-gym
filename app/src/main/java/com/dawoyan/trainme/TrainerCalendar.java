@@ -257,16 +257,47 @@ final class TrainerCalendar {
      * the day → by the same amount; moved to another day → earlier by its duration, closing the gap.
      */
     void offerShift(JSONObject moved,long oldStart,Runnable then){
-        long newStart=moved.optLong("start");boolean sameDayMove=sameDay(newStart,dayOf(oldStart));long delta=sameDayMove?(newStart-oldStart)/60000L:-moved.optLong("duration",60);
-        ArrayList<JSONObject> next=followers(oldStart,moved.optString("id"));if(delta==0||next.isEmpty()){then.run();return;}
+        long newStart=moved.optLong("start");boolean sameDayMove=sameDay(newStart,dayOf(oldStart));String id=moved.optString("id");
+        a.event("Training moved "+date(oldStart,"d MMM HH:mm")+" → "+date(newStart,"d MMM HH:mm"));
+        Runnable room=()->makeRoom(moved,then);
+        if(sameDayMove){long delta=(newStart-oldStart)/60000L;ArrayList<JSONObject> next=followers(oldStart,id);next.removeIf(o->o.optLong("start")<newStart&&delta>0&&o.optLong("start")+o.optLong("duration",60)*60000L<=newStart);
+            if(delta==0||next.isEmpty()){room.run();return;}
+            boolean started=moved.has("planned_start")&&Math.abs(System.currentTimeMillis()-newStart)<120000;
+            String what=started?a.t("This training started ","Тренировка началась ")+shiftText(a,delta).replace(a.t("later by ","позже на "),a.t("late by ","с опозданием на ")).replace(a.t("earlier by ","раньше на "),a.t("early by ","раньше на "))+" ("+a.t("planned ","по плану ")+date(oldStart,"HH:mm")+").":a.t("This training moved ","Тренировка перенесена ")+shiftText(a,delta)+".";
+            askShift(what,next,delta,room);return;}
+        // Another day: brought earlier -> offer moving the client's next trainings up one slot each, so the old day isn't left empty.
+        Runnable gapStep=()->{ArrayList<JSONObject> gap=followers(oldStart,id);long delta=-moved.optLong("duration",60);if(gap.isEmpty()){room.run();return;}askShift(a.t("This training left ","Тренировка ушла с ")+date(oldStart,"EEE d MMM HH:mm")+a.t(" — a gap of "," — окно ")+Math.abs(delta)+a.t(" min."," мин."),gap,delta,room);};
+        ArrayList<JSONObject> series=new ArrayList<>();if(newStart<oldStart){JSONArray all=appointments(a);for(int i=0;i<all.length();i++){JSONObject o=all.optJSONObject(i);if(o!=null&&!o.optBoolean("completed")&&!o.optBoolean("cancelled")&&!o.optString("id").equals(id)&&o.optString("client").equals(moved.optString("client"))&&o.optLong("start")>oldStart)series.add(o);}Collections.sort(series,(x,y)->Long.compare(x.optLong("start"),y.optLong("start")));}
+        if(series.isEmpty()){gapStep.run();return;}
+        StringBuilder steps=new StringBuilder();long slot=oldStart;for(JSONObject o:series){steps.append(date(o.optLong("start"),"EEE d MMM HH:mm")).append(" → ").append(date(slot,"EEE d MMM HH:mm")).append("\n");slot=o.optLong("start");}
+        new AlertDialog.Builder(a).setTitle(a.t("Move the next trainings up?","Передвинуть следующие тренировки?"))
+            .setMessage(clientName(moved.optString("client"))+a.t("'s training left "," — тренировка ушла с ")+date(oldStart,"EEE d MMM HH:mm")+a.t(". Move each next training of this client into the slot before it, so that day isn't empty? The last slot (",". Передвинуть каждую следующую тренировку клиента на место предыдущей, чтобы тот день не пустовал? Последнее место (")+date(slot,"EEE d MMM HH:mm")+a.t(") becomes free.\n\n",") освободится.\n\n")+steps.toString().trim())
+            .setPositiveButton(a.t("Move up ","Передвинуть ")+series.size(),(d,w)->pullUp(series,oldStart,room))
+            .setNegativeButton(a.t("No","Нет"),(d,w)->gapStep.run()).setOnCancelListener(d->gapStep.run()).show();
+    }
+    /** Each training in [series] takes the slot of the one before it; the first takes [firstSlot]. */
+    void pullUp(List<JSONObject> series,long firstSlot,Runnable then){
+        JSONArray all=appointments(a);java.util.HashMap<String,Long> to=new java.util.HashMap<>();long slot=firstSlot;for(JSONObject o:series){to.put(o.optString("id"),slot);slot=o.optLong("start");}
+        try{for(int i=0;i<all.length();i++){JSONObject o=all.optJSONObject(i);if(o!=null&&to.containsKey(o.optString("id"))){o.put("moved_from",o.optLong("start"));o.put("start",(long)to.get(o.optString("id")));all.put(i,o);}}save(a,all);for(int i=0;i<all.length();i++){JSONObject o=all.optJSONObject(i);if(o!=null&&to.containsKey(o.optString("id")))schedule(a,o);}a.toast(series.size()+a.t(" moved up"," передвинуто"));a.event("Pulled up "+series.size()+" trainings");}catch(Exception e){a.toast(a.t("Could not move","Не удалось передвинуть"));}
+        then.run();
+    }
+    /** Asks to shift [next] by [delta] minutes (all, only the first, or none), then runs [then]. */
+    void askShift(String what,List<JSONObject> next,long delta,Runnable then){
         StringBuilder list=new StringBuilder();for(JSONObject o:next)list.append(date(o.optLong("start"),"HH:mm")).append(" → ").append(date(o.optLong("start")+delta*60000L,"HH:mm")).append("  ").append(clientName(o.optString("client"))).append("\n");
-        String what=sameDayMove?(moved.has("planned_start")&&Math.abs(System.currentTimeMillis()-newStart)<120000?a.t("This training started ","Тренировка началась ")+shiftText(a,delta).replace(a.t("later by ","позже на "),a.t("late by ","с опозданием на ")).replace(a.t("earlier by ","раньше на "),a.t("early by ","раньше на "))+" ("+a.t("planned ","по плану ")+date(oldStart,"HH:mm")+").":a.t("This training moved ","Тренировка перенесена ")+shiftText(a,delta)+"."):a.t("This training left ","Тренировка ушла с ")+date(oldStart,"HH:mm")+a.t(" — a gap of "," — окно ")+Math.abs(delta)+a.t(" min."," мин.");
         AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(a.t("Shift the next trainings too?","Сдвинуть следующие тренировки?"))
-            .setMessage(what+"\n\n"+a.t("Shift the ones after it ","Сдвинуть следующие ")+shiftText(a,delta)+a.t(" to keep the schedule filled?",", чтобы расписание было плотным?")+"\n\n"+list.toString().trim())
+            .setMessage(what+"\n\n"+a.t("Shift the ones after it ","Сдвинуть следующие ")+shiftText(a,delta)+(delta<0?a.t(" to keep the schedule filled?",", чтобы расписание было плотным?"):a.t(" so they don't overlap?",", чтобы не было наложений?"))+"\n\n"+list.toString().trim())
             .setPositiveButton(next.size()>1?a.t("Shift all ","Сдвинуть все ")+next.size():a.t("Shift it","Сдвинуть"),(d,w)->shift(next,delta,then))
             .setNegativeButton(a.t("No","Нет"),(d,w)->then.run());
         if(next.size()>1)b.setNeutralButton(a.t("Only the next one","Только следующую"),(d,w)->shift(next.subList(0,1),delta,then));
         b.setOnCancelListener(d->then.run()).show();
+    }
+    /** If [moved] now overlaps trainings after its new start that day, offers to push them later just enough. */
+    void makeRoom(JSONObject moved,Runnable then){
+        JSONObject now=find(a,moved.optString("id"));if(now==null)now=moved;long start=now.optLong("start"),end=start+now.optLong("duration",60)*60000L;
+        ArrayList<JSONObject> after=followers(start-60000,now.optString("id"));after.removeIf(o->o.optLong("start")<start);
+        if(after.isEmpty()||after.get(0).optLong("start")>=end){then.run();return;}
+        long delta=(end-after.get(0).optLong("start")+59999)/60000L;
+        askShift(clientName(after.get(0).optString("client"))+a.t(" at "," в ")+date(after.get(0).optLong("start"),"HH:mm")+a.t(" now overlaps this training (", " теперь накладывается на эту тренировку (")+date(start,"HH:mm")+"–"+date(end,"HH:mm")+").",after,delta,then);
     }
     /** Shifts [items] by [minutes]; asks twice first if one lands outside working hours, and keeps each on its day and in the future. */
     void shift(List<JSONObject> items,long minutes,Runnable then){
