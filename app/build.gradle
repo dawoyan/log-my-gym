@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.dawoyan.trainme'
  compileSdk 36
- defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 44; versionName '1.20.0'
+ defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 45; versionName '1.20.1'
   // Adds made-up training once to an existing profile. Set to false before giving the app to other people.
   buildConfigField 'boolean', 'SAMPLE_DATA', 'true'
  }
