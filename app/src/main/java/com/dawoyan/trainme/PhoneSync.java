@@ -66,7 +66,8 @@ final class PhoneSync {
         ArrayList<String> out = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 31) { out.add(Manifest.permission.BLUETOOTH_SCAN); out.add(Manifest.permission.BLUETOOTH_ADVERTISE); out.add(Manifest.permission.BLUETOOTH_CONNECT); }
         if (Build.VERSION.SDK_INT >= 33) out.add(Manifest.permission.NEARBY_WIFI_DEVICES);
-        if (Build.VERSION.SDK_INT <= 32) out.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        // Nearby discovery still checks location on many phones, whatever the Android version.
+        out.add(Manifest.permission.ACCESS_FINE_LOCATION); out.add(Manifest.permission.ACCESS_COARSE_LOCATION);
         ArrayList<String> missing = new ArrayList<>();
         for (String p : out) if (a.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
         return missing.toArray(new String[0]);
@@ -90,6 +91,12 @@ final class PhoneSync {
     void say(String en, String ru) { a.runOnUiThread(() -> { if (status != null) status.setText(a.t(en, ru)); }); }
 
     void begin() {
+        android.location.LocationManager lm = (android.location.LocationManager) a.getSystemService(Context.LOCATION_SERVICE);
+        if (lm != null && Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled()) {
+            say("⚠ Turn on Location (quick settings) — phones can't find each other without it, then tap Search again.", "⚠ Включите геолокацию (быстрые настройки) — без неё телефоны не найдут друг друга, затем нажмите «Искать снова».");
+            try { a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (Exception ignored) {}
+            return;
+        }
         String[] missing = needed();
         if (missing.length > 0) { say("Allow Nearby devices to sync…", "Разрешите доступ к устройствам поблизости…"); a.requestPermissions(missing, REQ_PERMISSIONS); return; }
         start();
@@ -108,7 +115,9 @@ final class PhoneSync {
         client.startAdvertising(name(a), SERVICE, lifecycle, new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build())
             .addOnFailureListener(e -> say("⚠ Could not start: " + e.getMessage() + "\nTurn on Bluetooth and location.", "⚠ Не удалось начать: " + e.getMessage() + "\nВключите Bluetooth и геолокацию."));
         client.startDiscovery(SERVICE, discovery, new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build())
-            .addOnFailureListener(e -> say("⚠ Could not search: " + e.getMessage(), "⚠ Не удалось искать: " + e.getMessage()));
+            .addOnFailureListener(e -> { String m = String.valueOf(e.getMessage());
+                if (m.contains("LOCATION")) say("⚠ Location is off or not allowed. Turn on Location in the quick settings, allow it for Log My Gym, then tap Search again.", "⚠ Геолокация выключена или не разрешена. Включите её в быстрых настройках, разрешите для Log My Gym и нажмите «Искать снова».");
+                else say("⚠ Could not search: " + m, "⚠ Не удалось искать: " + m); });
     }
 
     void stop() {
