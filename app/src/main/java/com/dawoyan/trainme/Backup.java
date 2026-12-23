@@ -238,6 +238,7 @@ final class Backup {
         a.backTo = a::settingsHub;
         a.text(a.t("All your data — clients, trainings, calendar, records, templates, exercises, equipment photos and settings — in one file.",
             "Все данные — клиенты, тренировки, календарь, записи, шаблоны, упражнения, фото тренажёров и настройки — в одном файле."));
+        a.button(a.t("🔄 Sync with another phone nearby", "🔄 Синхронизировать с телефоном рядом"), a.sync::screen);
         a.button(a.t("💾 Save backup file…", "💾 Сохранить файл копии…"), () -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, fileName());
             a.startActivityForResult(i, REQ_EXPORT);

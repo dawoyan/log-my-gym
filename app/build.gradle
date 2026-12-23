@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.dawoyan.trainme'
  compileSdk 36
- defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 48; versionName '1.23.0'
+ defaultConfig { applicationId 'com.dawoyan.trainme'; minSdk 26; targetSdk 35; versionCode 49; versionName '1.24.0'
   // Adds made-up training once to an existing profile. Set to false before giving the app to other people.
   buildConfigField 'boolean', 'SAMPLE_DATA', 'true'
  }
@@ -21,6 +21,7 @@ dependencies {
  implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.0'
  // ML Kit through Google Play services: the models are downloaded by the phone, not carried in the APK.
  implementation 'com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1'
+    implementation 'com.google.android.gms:play-services-nearby:19.3.0'
  implementation 'com.google.android.gms:play-services-mlkit-image-labeling:16.0.8'
  implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
 }

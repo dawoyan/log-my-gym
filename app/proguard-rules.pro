@@ -14,3 +14,5 @@
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 -keep class androidx.startup.** { *; }
 -dontobfuscate
+
+-keep class com.google.android.gms.nearby.** { *; }
