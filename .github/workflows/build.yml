@@ -1,23 +1,47 @@
 # Builds the release APK on GitHub. Only branches build/** start it, never main.
-# The APK is an artifact of the run; nothing is published as a release from here.
+# With the repository secret DEBUG_KEYSTORE (base64 of the Mac's ~/.android/debug.keystore): the real,
+# update-installable APK, published as release v<version>.
+# Without it: a separate "Gym TEST" app (own id, own data), published as pre-release v<version>-test.
 name: Build APK
 on:
   push:
     branches: ['build/**']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - run: chmod +x gradlew && ./gradlew assembleRelease --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk
-          path: app/build/outputs/apk/release/*.apk
+      - name: Signing key, or test app
+        run: |
+          version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android && echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+            echo "TAG=v$version" >> "$GITHUB_ENV"; echo "APK=log-my-gym-$version.apk" >> "$GITHUB_ENV"
+          else
+            sed -i "s/applicationId 'com.dawoyan.trainme'/applicationId 'com.dawoyan.trainme.test'/" app/build.gradle
+            sed -i 's/android:label="Log My Gym"/android:label="Gym TEST"/' app/src/main/AndroidManifest.xml
+            grep -q "trainme.test'" app/build.gradle && grep -q 'Gym TEST' app/src/main/AndroidManifest.xml
+            echo "TAG=v$version-test" >> "$GITHUB_ENV"; echo "APK=log-my-gym-$version-TEST.apk" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        run: chmod +x gradlew && ./gradlew assembleRelease --stacktrace
+      - name: Publish
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
+          if [ -n "$KEYSTORE" ]; then
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" -t "Log My Gym ${TAG#v}" -n "Log My Gym ${TAG#v}"
+          else
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" -t "Log My Gym ${TAG#v}" -n "Test copy: installs as a separate app, Gym TEST, with its own data. Not an update of Log My Gym."
+          fi
+          gh release upload "$TAG" "$APK" --clobber
