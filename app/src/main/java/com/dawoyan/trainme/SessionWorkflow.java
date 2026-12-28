@@ -92,7 +92,7 @@ final class SessionWorkflow {
             master.edit().putString("trainees",people.toString()).apply();}
         entries.put(o);TrainerCalendar.complete(c,prefs.getString("appointment_id",""));cancel(c,id);
         SharedPreferences.Editor edit=prefs.edit().putString("entries",entries.toString()).putString("debug_event",event);
-        for(String k:new String[]{"plan_initialized","session_plan","session_paused","rating_training","rating_readiness","rating_mood","rating_strength","appointment_id","session_start","today_goal","session_intensity","warmup_minutes","warmup_date","rest_start","rest_elapsed","exercise_active","exercise_elapsed","exercise_running_since","exercise_started_at","free_training"})edit.remove(k);
+        for(String k:new String[]{"plan_initialized","session_plan","session_paused","rating_training","rating_readiness","rating_mood","rating_strength","appointment_id","session_start","today_goal","session_intensity","warmup_minutes","warmup_date","rest_start","rest_elapsed","exercise_active","exercise_elapsed","exercise_running_since","exercise_started_at","free_training","free_exercise"})edit.remove(k);
         edit.apply();return o;
     }
     static void notifyFinished(Context c,String id,JSONObject session){

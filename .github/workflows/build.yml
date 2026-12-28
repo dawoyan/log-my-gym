@@ -1,7 +1,6 @@
-# Builds the release APK on GitHub. Only branches build/** start it, never main.
-# With the repository secret DEBUG_KEYSTORE (base64 of the Mac's ~/.android/debug.keystore): the real,
-# update-installable APK, published as release v<version>.
-# Without it: a separate "Gym TEST" app (own id, own data), published as pre-release v<version>-test.
+# Builds the release APK on GitHub and tries it on an emulator. Only branches build/** start it, never main.
+# Publishes release v<version> only with the repository secret DEBUG_KEYSTORE (base64 of the Mac's
+# ~/.android/debug.keystore): without that key the APK could not update the installed app.
 name: Build APK
 on:
   push:
@@ -11,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
       GH_TOKEN: ${{ github.token }}
@@ -21,27 +20,37 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Signing key, or test app
-        run: |
-          version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
-          if [ -n "$KEYSTORE" ]; then
-            mkdir -p ~/.android && echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
-            echo "TAG=v$version" >> "$GITHUB_ENV"; echo "APK=log-my-gym-$version.apk" >> "$GITHUB_ENV"
-          else
-            sed -i "s/applicationId 'com.dawoyan.trainme'/applicationId 'com.dawoyan.trainme.test'/" app/build.gradle
-            sed -i 's/android:label="Log My Gym"/android:label="Gym TEST"/' app/src/main/AndroidManifest.xml
-            grep -q "trainme.test'" app/build.gradle && grep -q 'Gym TEST' app/src/main/AndroidManifest.xml
-            echo "TAG=v$version-test" >> "$GITHUB_ENV"; echo "APK=log-my-gym-$version-TEST.apk" >> "$GITHUB_ENV"
-          fi
+      - name: Signing key
+        if: env.KEYSTORE != ''
+        run: mkdir -p ~/.android && echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
       - name: Build
-        run: chmod +x gradlew && ./gradlew assembleRelease --stacktrace
-      - name: Publish
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
-          if [ -n "$KEYSTORE" ]; then
-            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" -t "Log My Gym ${TAG#v}" -n "Log My Gym ${TAG#v}"
-          else
-            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" -t "Log My Gym ${TAG#v}" -n "Test copy: installs as a separate app, Gym TEST, with its own data. Not an update of Log My Gym."
-          fi
-          gh release upload "$TAG" "$APK" --clobber
+          chmod +x gradlew && ./gradlew assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk app.apk
+          mkdir -p shots
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: adb install app.apk && python3 .github/smoke.py
+      - name: Screenshots
+        if: always()
+        run: |
+          cd shots && git init -q && git checkout -q -b ci-screens && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Screenshots of the last emulator test" --allow-empty
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" ci-screens
+      - name: Publish release
+        if: env.KEYSTORE != ''
+        run: |
+          version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle); apk="log-my-gym-$version.apk"; mv app.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | tee certs
+          # The certificate of every release so far: anything else would not install as an update.
+          grep -q 0be5590fbf6db4f01cca1f0dcc23fed08e26fb028f21cf272f3f06dcb7dbbe9d certs || { echo "::error::Wrong signing key"; exit 1; }
+          gh release view "v$version" >/dev/null 2>&1 || gh release create "v$version" --target "$GITHUB_SHA" -t "Log My Gym $version" -n "Log My Gym $version"
+          gh release upload "v$version" "$apk" --clobber

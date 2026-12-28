@@ -4,12 +4,14 @@ import android.app.AlertDialog;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +30,9 @@ final class FreeTraining {
     /** The trainer's own trainings: this colour in the calendar, this page background. Clients never use them. */
     static final int COLOR = 0xff12355b, PAGE = 0xffdfeaf5, STAR = 0xffffd21c;
 
+    /** Done without weights unless the trainer adds one: the weight field stays hidden. */
+    private static final List<String> BODY_WEIGHT = Arrays.asList("Pull-ups", "Push-ups", "Triceps dips", "Crunches", "Hanging leg raise", "Captain's chair knee raise", "Ab wheel rollout");
+
     private final MainActivity a;
     FreeTraining(MainActivity a) { this.a = a; }
 
@@ -41,9 +46,16 @@ final class FreeTraining {
         choose();
     }
 
+    /** Back in the app during the training: straight to the exercise being done, ready for the next set. */
+    void resume() {
+        String name = a.prefs.getString("free_exercise", "");
+        if (name.isEmpty()) show(); else exercise(name);
+    }
+
     // ---- The running training ------------------------------------------------------------------
 
     void show() {
+        a.prefs.edit().remove("free_exercise").apply();
         a.page(a.t("Free training", "Свободная тренировка"));
         a.own();
         a.backTo = a::mainMenu;
@@ -52,7 +64,7 @@ final class FreeTraining {
         if (done.isEmpty()) a.text(a.t("Nothing logged yet. Choose an exercise and log your sets.", "Пока ничего не записано. Выберите упражнение и записывайте подходы."));
         for (JSONObject o : done) {
             String name = o.optString("name");
-            a.screens.card(ExerciseCatalog.display(name, a.ru), a.screens.sets(o), () -> exercise(name));
+            a.screens.card(ExerciseCatalog.display(name, a.ru), a.screens.sets(o) + "\n" + a.t("Tap to add a set", "Нажмите, чтобы добавить подход"), () -> exercise(name));
             LinearLayout box = (LinearLayout) a.root.getChildAt(a.root.getChildCount() - 1);
             a.exerciseIcon((TextView) box.getChildAt(0), name);
         }
@@ -67,7 +79,7 @@ final class FreeTraining {
             .setMessage(empty ? a.t("Nothing was logged, so nothing will be saved.", "Ничего не записано, поэтому сохранять нечего.") : a.t("Your training will be saved.", "Тренировка будет сохранена."))
             .setPositiveButton(a.t("Finish", "Завершить"), (d, w) -> {
                 if (!empty) { a.finishSession(); return; }
-                a.prefs.edit().remove("session_start").remove("session_intensity").remove("free_training").apply();
+                a.prefs.edit().remove("session_start").remove("session_intensity").remove("free_training").remove("free_exercise").apply();
                 a.event("Empty free training closed");
                 a.home();
             })
@@ -159,7 +171,10 @@ final class FreeTraining {
     // ---- Logging sets --------------------------------------------------------------------------
 
     /** Sets of [name] in the running training. */
-    void exercise(String name) { sets(name, record(name), this::show, true); }
+    void exercise(String name) {
+        a.prefs.edit().putString("free_exercise", name).apply();
+        sets(name, record(name), this::show, true);
+    }
     /** Changing a saved record from the training log. */
     void edit(JSONObject record, Runnable back) { sets(record.optString("name"), record, back, false); }
 
@@ -179,7 +194,15 @@ final class FreeTraining {
         String reps0 = like != null ? like.optString("reps") : last != null ? firstNumber(last.optString("reps")) : "10";
         if (like == null && last != null) kg = TrainingStats.working(last, lb());
         EditText reps = a.screens.stepper(a.t("Repeats", "Повторения"), reps0.isEmpty() ? "10" : reps0, "", 1, null);
-        EditText weight = a.screens.stepper(a.t("Weight, ", "Вес, ") + a.screens.unit(), kg > 0 ? TrainingStats.format(kg) : "", a.t("none", "нет"), lb() ? 5 : 2.5, null);
+        EditText weight = a.screens.stepper(a.t("Weight (optional), ", "Вес (необязательно), ") + a.screens.unit(), kg > 0 ? TrainingStats.format(kg) : "", a.t("none", "нет"), lb() ? 5 : 2.5, null);
+        if (kg <= 0 && (like != null || last != null || BODY_WEIGHT.contains(ExerciseCatalog.canonical(name)))) {
+            View weightRow = a.root.getChildAt(a.root.getChildCount() - 1);
+            weightRow.setVisibility(View.GONE);
+            TextView add = new TextView(a);
+            add.setText(a.t("+ Add weight", "+ Добавить вес")); add.setTextSize(16); add.setTextColor(COLOR); add.setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(10));
+            a.root.addView(add);
+            add.setOnClickListener(v -> { add.setVisibility(View.GONE); weightRow.setVisibility(View.VISIBLE); });
+        }
 
         Button log = new Button(a);
         log.setAllCaps(false); log.setTextSize(20); log.setTypeface(null, 1); log.setTextColor(0xffffffff);
