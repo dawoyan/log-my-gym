@@ -39,6 +39,8 @@ def see(part, what):
 def start(): adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity'); time.sleep(4)
 
 adb('root'); time.sleep(3); adb('wait-for-device')
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(20)
+if 'Wait' in texts(): tap('Wait')
 start(); adb('shell', 'am', 'force-stop', PKG)
 d = f'/data/data/{PKG}/shared_prefs'
 open('train.xml', 'w').write('<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="registered" value="true" /><string name="name">Test</string><boolean name="ru" value="false" /><string name="trainees">[]</string></map>')
