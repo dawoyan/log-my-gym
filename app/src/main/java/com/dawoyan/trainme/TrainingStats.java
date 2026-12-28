@@ -48,6 +48,12 @@ final class TrainingStats {
         return Math.max(working(o, lb), convert(number(o.optString("max_weight")), o.optString("unit"), lb));
     }
     static double volume(JSONObject o, boolean lb) {
+        JSONArray list = o.optJSONArray("set_list");
+        if (list != null) {
+            double sum = 0;
+            for (int i = 0; i < list.length(); i++) { JSONObject s = list.optJSONObject(i); if (s != null) sum += convert(s.optDouble("weight", 0), o.optString("unit"), lb) * s.optDouble("reps", 0); }
+            return sum;
+        }
         return working(o, lb) * number(o.optString("sets")) * number(o.optString("reps"));
     }
 

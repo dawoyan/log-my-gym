@@ -32,6 +32,7 @@ final class ExerciseScreens {
         return date + " · " + (ago < 1 ? a.t("today", "сегодня") : ago == 1 ? a.t("yesterday", "вчера") : ago + " " + a.t("days ago", "дн. назад"));
     }
     String sets(JSONObject o) {
+        if (o.has("set_list")) return FreeTraining.text(o, lb(), unit());
         double top = TrainingStats.top(o, lb()), working = TrainingStats.working(o, lb());
         String s = o.optString("sets") + " × " + o.optString("reps") + "  ·  " + weight(working);
         return top > working ? s + "  ·  " + a.t("max ", "макс. ") + weight(top) : s;
@@ -41,6 +42,7 @@ final class ExerciseScreens {
 
     void body() {
         a.page(a.t("Choose a muscle group", "Выберите группу мышц"));
+        a.own();
         if (a.prefs.getLong("session_start", 0) > 0) a.backTo = a::session;
         a.text(a.t("Tap a muscle on the body, or use the list below.", "Нажмите на мышцу или выберите группу в списке."));
         BodyView body = new BodyView(a, this::group);
@@ -66,8 +68,9 @@ final class ExerciseScreens {
 
     void fullBody() {
         a.page(a.t("Full body", "Всё тело"));
+        a.own();
         a.backTo = this::body;
-        boolean started = a.prefs.getLong("session_start", 0) > 0;
+        boolean started = a.prefs.getLong("session_start", 0) > 0 && !a.free.on();
         a.text(a.t("Every part of the body. Tap an exercise to do it now.", "Все части тела. Нажмите на упражнение, чтобы выполнить его."));
         if (started) a.button(a.t("Plan: one exercise for each group  →", "План: по упражнению на каждую группу  →"), () -> {
             org.json.JSONArray plan = a.workflow.plan();
@@ -107,9 +110,10 @@ final class ExerciseScreens {
     void group(String id) {
         ExerciseCatalog.Group g = ExerciseCatalog.group(id);
         a.page(g.title(a.ru));
+        a.own();
         a.backTo = this::body;
         a.text(a.t("Choose an exercise.", "Выберите упражнение."));
-        a.secondary(a.t("Add new exercise", "Добавить новое упражнение"), () -> a.customEditor.quickAdd(id, x -> group(id)));
+        a.secondary(a.t("Add new exercise", "Добавить новое упражнение"), () -> a.customEditor.quickAdd(id, x -> { if (a.free.on()) a.free.exercise(x.optString("name")); else group(id); }));
         List<String> names = namesForGroup(id);
         String goal = a.traineeGoal();
         if (!goal.isEmpty() && !a.master.contains("exercise_order:" + id)) {
@@ -129,7 +133,7 @@ final class ExerciseScreens {
             if (!goal.isEmpty() && recommendation(name, goal) > 0) detail = a.t("Suggested for this goal", "Подходит для цели") + " · " + detail;
             exerciseCard(name, detail, () -> { if (a.prefs.getString("exercise_active", "").isEmpty()) a.prefs.edit().remove("selected_equipment_id").remove("selected_equipment_name").apply(); chooseExercise(name, id); });
         }
-        a.secondary(a.t("Another exercise", "Другое упражнение"), () -> {
+        if (!a.free.on()) a.secondary(a.t("Another exercise", "Другое упражнение"), () -> {
             a.scanKey = ""; a.scanSuggestion = "";
             a.form("strength", null);
             a.muscles.setText(android.text.TextUtils.join(", ", g.parts));
@@ -140,7 +144,7 @@ final class ExerciseScreens {
 
     private org.json.JSONArray custom() { try { return new org.json.JSONArray(a.master.getString("custom_exercises", "[]")); } catch (Exception e) { return new org.json.JSONArray(); } }
     private String customGroup(String name) { org.json.JSONArray all=custom(); for(int i=0;i<all.length();i++){JSONObject o=all.optJSONObject(i); if(o!=null&&o.optString("name").equalsIgnoreCase(name)) return o.optString("group");} return ""; }
-    private List<String> namesForGroup(String id) {
+    List<String> namesForGroup(String id) {
         List<String> names=TrainingStats.logged(a.entries,id);
         for(ExerciseCatalog.Exercise e:ExerciseCatalog.inGroup(id)) if(!names.contains(e.en)) names.add(e.en);
         org.json.JSONArray custom=custom();for(int i=0;i<custom.length();i++){JSONObject o=custom.optJSONObject(i);if(o!=null&&id.equals(o.optString("group"))&&!names.contains(o.optString("name")))names.add(o.optString("name"));}
@@ -283,6 +287,7 @@ final class ExerciseScreens {
     }
 
     void chooseExercise(String name, String group) {
+        if (a.free.on()) { a.free.exercise(name); return; }
         if (a.prefs.getLong("session_start", 0) == 0) { exercise(name, () -> group(group)); return; }
         String active = a.prefs.getString("exercise_active", "");
         if (!active.isEmpty() && !active.equals(name)) {
@@ -341,6 +346,7 @@ final class ExerciseScreens {
         boolean active = name.equals(a.prefs.getString("exercise_active", "")) && a.prefs.getLong("session_start", 0) > 0;
         if (active) { activeExercise(name, from); return; }
         a.page(ExerciseCatalog.display(name, a.ru));
+        a.own();
         a.backTo = from;
         int currentRating = rating(name);
         a.text(a.t("Your rating: ", "Ваша оценка: ") + (currentRating > 0 ? a.t("Liked", "Нравится") : currentRating < 0 ? a.t("Disliked", "Не нравится") : a.t("Not rated", "Нет оценки")));
@@ -364,6 +370,7 @@ final class ExerciseScreens {
     /** During a workout: client, exercise, timer, last result, the entry and Done fit on one screen; the rest is below. */
     private void activeExercise(String name, Runnable from) {
         a.page("");
+        a.own();
         a.backTo = from;
         JSONObject customItem = a.customEditor.find(name);
         List<TrainingStats.Day> days = TrainingStats.days(a.entries, name, lb());
@@ -464,7 +471,7 @@ final class ExerciseScreens {
         double step = lb() ? 5 : 2.5;
         stepperCompact = compact;
         EditText sets = stepper(a.t("Sets", "Подходы"), previous == null ? "3" : previous.optString("sets"), "", 1, null);
-        EditText reps = stepper(compact ? a.t("Repeats", "Повторы") : a.t("Repeats per set", "Повторы в подходе"), previous == null ? "10" : previous.optString("reps"), "", 1, null);
+        EditText reps = stepper(compact ? a.t("Repeats", "Повторы") : a.t("Repeats per set", "Повторы в подходе"), previous == null ? "10" : FreeTraining.firstNumber(previous.optString("reps")), "", 1, null);
         EditText work = stepper((compact ? a.t("Weight, ", "Вес, ") : a.t("Working weight, ", "Рабочий вес, ")) + unit(), previous == null || last.working <= 0 ? "" : TrainingStats.format(TrainingStats.working(previous, lb())), "0", step, null);
         EditText max = stepper((compact ? a.t("Max, ", "Макс., ") : a.t("Maximum weight, ", "Максимальный вес, ")) + unit(), "", a.t("optional", "необяз."), step, work);
         stepperCompact = false;
@@ -499,16 +506,22 @@ final class ExerciseScreens {
         });
     }
 
-    private void save(String name, Runnable from, double record, EditText sets, EditText reps, EditText work, EditText max) {
-        double s = value(sets), r = value(reps), w = value(work), m = value(max);
-        if (s < 1 || r < 1 || s != Math.rint(s) || r != Math.rint(r)) { a.toast(a.t("Enter whole numbers of sets and repeats", "Введите целое число подходов и повторов")); return; }
-        if (m > 0 && m < w) { a.toast(a.t("The maximum cannot be lower than the working weight", "Максимум не может быть меньше рабочего веса")); return; }
+    /** Muscles of an exercise: the trainer's own choice, the catalogue's, or those of its earlier records. */
+    String musclesOf(String name) {
         ExerciseCatalog.Exercise known = ExerciseCatalog.find(name);
         String muscles = known == null ? "" : known.muscles;
         JSONObject edited = a.customEditor.find(name);
         if (edited != null) { muscles=edited.optString("muscles", ""); if(muscles.isEmpty()) muscles=android.text.TextUtils.join(", ", ExerciseCatalog.group(edited.optString("group")).parts); }
         if (known == null && customGroup(name).isEmpty()) for (TrainingStats.Day d : TrainingStats.days(a.entries, name, lb()))
             for (JSONObject o : d.records) if (!o.optString("muscles").isEmpty()) muscles = o.optString("muscles");
+        return muscles;
+    }
+
+    private void save(String name, Runnable from, double record, EditText sets, EditText reps, EditText work, EditText max) {
+        double s = value(sets), r = value(reps), w = value(work), m = value(max);
+        if (s < 1 || r < 1 || s != Math.rint(s) || r != Math.rint(r)) { a.toast(a.t("Enter whole numbers of sets and repeats", "Введите целое число подходов и повторов")); return; }
+        if (m > 0 && m < w) { a.toast(a.t("The maximum cannot be lower than the working weight", "Максимум не может быть меньше рабочего веса")); return; }
+        String muscles = musclesOf(name);
         try {
             JSONObject o = new JSONObject();
             o.put("type", "strength"); o.put("name", name); o.put("muscles", muscles);
@@ -669,7 +682,7 @@ final class ExerciseScreens {
 
     /** Label, minus, number, plus. An empty field starts counting from the value of base, if given. */
     private boolean stepperCompact;
-    private EditText stepper(String label, String value, String hint, double step, EditText base) {
+    EditText stepper(String label, String value, String hint, double step, EditText base) {
         int size = stepperCompact ? 44 : 48;
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
